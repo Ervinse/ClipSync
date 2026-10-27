@@ -17,7 +17,7 @@ def normalize_invite_code(value: str) -> str:
     """
     注册时输入的邀请码规范化：去掉空格与短横线、转大写后，
     若恰好是 12 位且只含邀请码字符，按标准格式分组返回；否则原样（去首尾空格）返回，
-    兼容早期生成的 16 位大小写混合邀请码。
+    兼容 1.4.0 之前的版本生成的 16 位大小写混合邀请码。
     """
     stripped = value.strip()
     compact = "".join(ch for ch in stripped if ch not in " -\t").upper()

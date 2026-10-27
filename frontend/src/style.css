@@ -67,7 +67,7 @@
   /* 弹窗背后的遮罩 */
   --color-overlay: rgba(16, 16, 20, 0.4);
 
-  /* 窄屏顶栏、快速访问页顶栏的半透明底。背后滚过深色按钮时次要文字仍有 4.5:1，不要再调低 */
+  /* 窄屏顶栏、快速访问页顶栏的半透明底。背后滚过深色按钮时次要文字仍有 4.5:1，不要调低 */
   --color-topbar-bg: rgba(255, 255, 255, 0.86);
   /* 次要按钮悬停时的玻璃底与跟着鼠标走的柔光 */
   --color-glass-hover: rgba(244, 244, 246, 0.92);
@@ -221,7 +221,7 @@
   --glass-sheen: linear-gradient(135deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0) 45%);
 
   /* 深色主题各页面都铺光斑：同一色系（靛蓝及相邻的蓝、紫蓝）四角各一团，中部一团透到卡片背后，尺寸随窗口缩放。
-     最浓处弱提示文字（--color-text-tertiary）、强调色与状态色仍有 4.5:1，不要再调高 */
+     最浓处弱提示文字（--color-text-tertiary）、强调色与状态色仍有 4.5:1，不要调高 */
   --page-glow: radial-gradient(42vmax 34vmax at 6% 8%, rgba(123, 147, 240, 0.15), transparent 70%),
     radial-gradient(38vmax 32vmax at 94% 92%, rgba(129, 140, 248, 0.11), transparent 70%),
     radial-gradient(30vmax 26vmax at 82% 14%, rgba(96, 165, 250, 0.09), transparent 70%),
@@ -249,7 +249,7 @@
 }
 
 /* 浅色登录 / 注册页（AuthLayout.vue 的 .auth 在页面上时）：铺光斑，四角各一团、中部一团，边缘比深色收得更紧（50%）。
-   最浓处弱提示文字、强调色与状态色仍有 4.5:1，不要再调高。不支持 :has() 的浏览器在登录页也是纯白底 */
+   最浓处弱提示文字、强调色与状态色仍有 4.5:1，不要调高。不支持 :has() 的浏览器在登录页也是纯白底 */
 :root:not([data-theme='dark']):has(.auth) {
   --page-glow: radial-gradient(42vmax 34vmax at 6% 8%, rgba(62, 99, 221, 0.09), transparent 50%),
     radial-gradient(38vmax 32vmax at 94% 92%, rgba(79, 70, 229, 0.07), transparent 50%),

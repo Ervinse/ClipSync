@@ -27,7 +27,7 @@ ClipSync 只支持 Docker Compose 部署：MySQL、后端、前端（Nginx）三
 
 | 文件 | 作用 |
 |------|------|
-| `.env` | 你的配置（从 `.env.example` 复制）。部署包里没有，更新时不会被覆盖 |
+| `.env` | 本部署实际使用的配置（从 `.env.example` 复制）。部署包里没有，更新时不会被覆盖 |
 | `.env.example` | 配置模板，各项说明见第 6.2 节 |
 | `docker-compose.yml` | 三个服务的定义 |
 | `docker-compose.https.yml` / `docker-compose.build.yml` | 叠加使用：启用 HTTPS / 在服务器上从源码构建 |
@@ -515,17 +515,7 @@ mysql -h 127.0.0.1 -P 13306 -u reader -p clipsync
 MySQL 的版本号固定在 `docker-compose.yml` 的 `image:` 一行，随新版本的部署包更新。
 
 - **同一系列内的小版本升级**（如 8.4.11 → 8.4.12）：按第 7 节正常更新即可，MySQL 启动时会自动升级数据目录。方式 A 打包时不要加 `-AppOnly`，镜像包里要带上新版本的 MySQL。
-- **从 MySQL 8.0 升级到 8.4**（旧版本的部署使用 8.0）：MySQL 支持在原数据卷上直接升级，但无法降级回去，所以一定要先备份：
-  ```bash
-  bash backup.sh                       # 用旧版本备份，以防升级失败需要恢复
-  docker compose stop                  # 让 MySQL 8.0 正常关闭
-  # 导入带 MySQL 8.4 的镜像包、解压新的部署包后：
-  docker compose up -d
-  docker compose logs db | grep -i upgrade      # 应看到类似 Server upgrade from '80046' to '80411' completed
-  bash health_check.sh
-  ```
-  升级失败时，删除数据卷后用 8.4 全新启动，再按第 10.3 节恢复备份（备份文件是 SQL，8.0 导出的备份可以导入 8.4）。
-- 不要跨大版本跳着升级（如 8.0 直接到 9.x），也不要把版本号改回更旧的版本。
+- MySQL 升级后无法降级：不要跨大版本跳着升级，也不要把版本号改回更旧的版本。
 
 ## 14. 常用命令
 

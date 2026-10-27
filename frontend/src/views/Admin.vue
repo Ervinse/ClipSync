@@ -90,7 +90,7 @@ const STAT_CARDS = computed(() => [
   { label: '有效访问码', value: stats.value.active_access_codes || 0, icon: ShieldCheck },
 ])
 
-// 系统设置：后端 GET / PATCH 对 admin 及以上开放；存库的就是下面这几项
+// 系统设置：后端 GET / PATCH 对 admin 及以上开放；数据库里保存的设置只有下面三项，其余配置在 .env
 const settingsForm = ref({
   registration_enabled: true,
   show_github_link: true,
@@ -1198,7 +1198,7 @@ const handleEditDeployNote = async (record) => {
         </div>
 
         <p class="settings-note">
-          单文件上限、分片大小、历史保留条数等由 backend/.env 配置，需重启后端生效，不在此修改。
+          单文件上限、分片大小、历史保留条数等在服务器的 .env 配置文件里设置，修改后需重启后端生效，不在此修改。
         </p>
 
         <div class="settings-footer">

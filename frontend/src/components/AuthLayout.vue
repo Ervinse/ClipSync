@@ -22,7 +22,7 @@ const FEATURES = [
       <BrandMark :size="28" />
       <div class="aside-body">
         <h1 class="aside-title">你的剪贴板，<br />在每一台设备上。</h1>
-        <p class="aside-text">自托管的剪贴板与文件同步工具。数据只存在你自己的服务器上。</p>
+        <p class="aside-text">自托管的剪贴板与文件同步工具。数据只保存在部署它的服务器上，不经过第三方。</p>
         <ul class="features">
           <li v-for="item in FEATURES" :key="item.title" class="feature">
             <span class="feature-icon"><component :is="item.icon" :size="16" /></span>
