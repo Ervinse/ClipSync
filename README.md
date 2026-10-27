@@ -6,6 +6,7 @@
 > - 部署（Docker Compose）见 [deployment/DEPLOYMENT.md](deployment/DEPLOYMENT.md)
 > - 尚未完成的事项见 [TODO.md](TODO.md)
 > - 文中标注「**未实现**」的条目是设计中有、代码里还没有的功能
+> - 许可证：GNU AGPL-3.0 或更新版本，见第 19 节与 [LICENSE](LICENSE)
 
 ---
 
@@ -613,6 +614,7 @@ const ws = new WebSocket(`${proto}//${location.host}/ws`, ['clipsync.v1', `beare
 CodeProject/
 └── clipsync/                     # ← 本项目根目录
     ├── README.md                 # 本文档（项目说明与设计）
+    ├── LICENSE                   # GNU AGPL-3.0 许可证全文
     ├── TODO.md                   # 尚未完成的事项
     ├── CLAUDE.md                 # 编码硬约束
     ├── .gitignore
@@ -886,4 +888,16 @@ pytest tests/test_auth.py::test_name    # 单个
 - **监控**：只有 `deployment/docker/health_check.sh` 的基础检查，没有接入专门的监控系统。
 - **部署平台**：只支持 x86_64 Linux 上的 Docker Compose；`build-release.ps1`、`publish-release.ps1` 只能在 Windows 上运行，其他系统用服务器源码构建（方式 B）。
 - **测试范围**：后端有 pytest 用例（`backend/tests/`）；前端没有自动化测试，界面行为需手动验证。
+
+---
+
+## 19. 许可证
+
+Copyright (C) 2026 Ervinse
+
+本项目以 GNU Affero General Public License 第 3 版发布；使用者也可以按自由软件基金会此后发布的任何更新版本使用（SPDX：`AGPL-3.0-or-later`）。全文见 [LICENSE](LICENSE)。
+
+- 可以自由使用、修改、再发布，也可以商用。
+- 发布修改后的版本，或者把修改后的版本部署成服务让别人通过网络使用，都必须以同一许可证向这些用户提供对应的完整源码。
+- 第三方依赖各自保留原许可证（MIT、BSD、Apache-2.0、MPL-2.0、ISC、OFL-1.1 等），都可以与 AGPL-3.0 一起使用；MySQL 以独立容器运行，不随本项目代码分发。
 
