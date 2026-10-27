@@ -895,7 +895,7 @@ pytest tests/test_auth.py::test_name    # 单个
 
 Copyright (C) 2026 Ervinse
 
-本项目以 GNU Affero General Public License 第 3 版或（由你选择）任何更新版本发布（SPDX：`AGPL-3.0-or-later`），全文见 [LICENSE](LICENSE)。
+本项目以 GNU Affero General Public License 第 3 版发布；使用者也可以按自由软件基金会此后发布的任何更新版本使用（SPDX：`AGPL-3.0-or-later`）。全文见 [LICENSE](LICENSE)。
 
 - 可以自由使用、修改、再发布，也可以商用。
 - 发布修改后的版本，或者把修改后的版本部署成服务让别人通过网络使用，都必须以同一许可证向这些用户提供对应的完整源码。
