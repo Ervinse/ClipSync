@@ -1,8 +1,9 @@
-"""管理员与超管的权限边界：admin 管理普通用户与系统设置；改角色、删除用户、查看他人文本只有 superadmin"""
+"""管理员与超管的权限边界：admin 管理普通用户与系统设置；改角色、删除用户、查看他人文本只有 superadmin；超管不能禁用、删除自己和其他超管"""
 import pytest
 
 from app.models import UserRole
-from tests.helpers import new_text, ws_connect, set_clipboard
+
+from tests.helpers import new_text, set_clipboard, ws_connect
 
 
 # ---------- admin 管理普通用户 ----------
@@ -221,3 +222,28 @@ def test_superadmin_clipboard_and_history_views_are_audited(client, make_user, c
     for what in ("what=clipboard", "what=clipboard_history", f"what=clipboard_history:{history_id}"):
         assert any(m.startswith(prefix) and m.endswith(what) for m in messages), what
     assert not any("AUDIT-PRIVATE" in m for m in messages)
+
+
+# ---------- 超管不能禁用、删除自己和其他超管 ----------
+
+def test_superadmin_cannot_delete_or_disable_self(client, make_user):
+    superadmin = make_user(UserRole.SUPERADMIN)
+    assert client.delete(f"/api/admin/users/{superadmin.id}", headers=superadmin.headers).status_code == 400
+    assert client.patch(f"/api/admin/users/{superadmin.id}/status", json={"is_active": False},
+                        headers=superadmin.headers).status_code == 400
+
+
+def test_superadmin_cannot_disable_or_delete_other_superadmin(client, make_user):
+    a, b = make_user(UserRole.SUPERADMIN), make_user(UserRole.SUPERADMIN)
+    resp = client.patch(f"/api/admin/users/{b.id}/status", json={"is_active": False}, headers=a.headers)
+    assert resp.status_code == 403
+    resp = client.delete(f"/api/admin/users/{b.id}", headers=a.headers)
+    assert resp.status_code == 403
+    # b 仍可正常使用
+    assert client.get("/api/auth/me", headers=b.headers).status_code == 200
+
+
+def test_superadmin_can_still_manage_admin(client, make_user):
+    superadmin, admin = make_user(UserRole.SUPERADMIN), make_user(UserRole.ADMIN)
+    resp = client.patch(f"/api/admin/users/{admin.id}/status", json={"is_active": False}, headers=superadmin.headers)
+    assert resp.status_code == 200 and resp.json()["is_active"] is False

@@ -1,13 +1,15 @@
 """认证：注册开关、邀请码、JWT 校验、禁用用户、弱密钥、登录 / 注册 / 快速访问限流"""
+from datetime import timedelta
+
 import pytest
 from jose import jwt
 from pydantic import ValidationError
 
 from app.config import Settings, settings
-from app.models import UserRole
 from app.core.timeutil import utcnow
-from datetime import timedelta
-from tests.helpers import add_invite
+from app.models import UserRole
+
+from tests.helpers import add_invite, quick_headers, set_code
 
 
 def _make_invite(db, creator_id, code="INVITE123", **kwargs):
@@ -145,7 +147,7 @@ def test_generated_jwt_secrets_accepted():
         assert Settings(JWT_SECRET=secrets.token_hex(32)).JWT_SECRET
 
 
-# ---------- 限流（安全红线 7）：同一 IP 超过上限返回 429 ----------
+# ---------- 限流：同一 IP 超过上限返回 429 ----------
 
 def test_login_is_rate_limited(client, make_user):
     user = make_user()
@@ -174,3 +176,15 @@ def test_quick_access_endpoints_are_rate_limited(client, make_user):
     statuses = [client.get("/api/access/items", headers=headers).status_code for _ in range(121)]
     assert statuses[:120] == [200] * 120
     assert statuses[120] == 429
+
+
+# ---------- 限流提示是中文 detail ----------
+
+def test_rate_limit_response_has_chinese_detail(client, make_user):
+    user = make_user()
+    body = {"username": user.username, "password": "wrong-password"}
+    for _ in range(10):
+        client.post("/api/auth/login", json=body)
+    resp = client.post("/api/auth/login", json=body)
+    assert resp.status_code == 429
+    assert resp.json() == {"detail": "操作过于频繁，请稍后再试"}

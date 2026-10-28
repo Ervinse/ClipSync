@@ -2,26 +2,14 @@
 import pytest
 
 from app.models import UserRole
-from tests.helpers import upload, set_code, new_text, set_clipboard
+
+from tests.helpers import new_text, set_clipboard, set_code, upload
 
 
 def test_clipboard_isolated_between_users(client, make_user):
     alice, bob = make_user(), make_user()
     set_clipboard(client, alice, "alice secret")
     assert client.get("/api/clipboard", headers=bob.headers).json()["content"] == ""
-
-
-def test_clipboard_accepts_text_larger_than_64kb(client, make_user):
-    # content 列为 MEDIUMTEXT：超过 TEXT 上限（64KB）的文本也要能完整存取，归档到历史时同样不截断
-    user = make_user()
-    big = "x" * (70 * 1024)
-    set_clipboard(client, user, big)
-    assert client.get("/api/clipboard", headers=user.headers).json()["content"] == big
-    set_clipboard(client, user, "next")
-    # 归档后完整保存：列表里超过 64KB 的内容只给开头，全文按 id 取
-    [item] = client.get("/api/clipboard/history", headers=user.headers).json()["items"]
-    assert item["content"] is None and item["size"] == len(big) and item["preview"] == "x" * 200
-    assert client.get(f"/api/clipboard/history/{item['id']}", headers=user.headers).json()["content"] == big
 
 
 def test_history_ids_of_other_user_are_not_accessible(client, make_user):

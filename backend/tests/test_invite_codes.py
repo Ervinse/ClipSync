@@ -1,4 +1,4 @@
-"""邀请码：按批次生成（带备注）、新格式、注册时输入规范化、批量修改有效期、批次备注与整批删除"""
+"""邀请码：12 位分组格式、按批次生成（带备注）、注册时输入规范化、批量修改有效期、批次备注、删除（已使用的码保留）、列表里的用户名"""
 import re
 from datetime import timedelta
 
@@ -7,7 +7,18 @@ import pytest
 from app.core.invite_code import generate_invite_code, normalize_invite_code
 from app.core.timeutil import utcnow
 from app.models import UserRole
-from tests.helpers import add_invite
+
+from tests.helpers import add_invite, race_with_row_lock
+
+
+def _codes(client, admin):
+    """批次列表展开成 {code: 码}，码上附带所属批次的创建者用户名"""
+    batches = client.get("/api/admin/invite-batches", headers=admin.headers).json()["items"]
+    return {
+        c["code"]: {**c, "created_by_username": b["created_by_username"]}
+        for b in batches for c in b["codes"]
+    }
+
 
 CODE_PATTERN = re.compile(r"^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}(-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}){2}$")
 
@@ -53,7 +64,7 @@ def test_normalize_accepts_loose_input(raw):
 
 
 def test_normalize_keeps_legacy_codes():
-    # 早期的 16 位大小写混合码原样保留（只去首尾空格）
+    # 1.4.0 之前的版本生成的 16 位大小写混合码原样保留（只去首尾空格）
     assert normalize_invite_code(" aB3xK9mQ2pLs7Wd4 ") == "aB3xK9mQ2pLs7Wd4"
 
 
@@ -276,3 +287,46 @@ def test_deleting_last_code_removes_empty_batch(client, make_user):
     assert _batches(client, admin)["total"] == 1
     assert client.delete(f"/api/admin/invite-codes/{second}", headers=admin.headers).status_code == 204
     assert _batches(client, admin)["total"] == 0
+
+
+# ---------- 删除：已使用的码保留 ----------
+
+def test_used_invite_code_cannot_be_deleted(client, db, make_user):
+    admin = make_user(UserRole.ADMIN)
+    member = make_user()
+    add_invite(db, "USEDCODE0001", admin.id, used_by=member.id, used_at=utcnow())
+    add_invite(db, "FRESHCODE001", admin.id)
+
+    items = _codes(client, admin)
+
+    resp = client.delete(f"/api/admin/invite-codes/{items['USEDCODE0001']['id']}", headers=admin.headers)
+    assert resp.status_code == 409
+    assert client.delete(f"/api/admin/invite-codes/{items['FRESHCODE001']['id']}", headers=admin.headers).status_code == 204
+
+
+def test_delete_invite_code_waits_for_registration_and_keeps_used_code(client, db, make_user):
+    """注册正持有邀请码行锁时删除该码：等注册提交后再判断，已使用的码保留作审计记录（409）"""
+    admin, member = make_user(UserRole.ADMIN), make_user()
+    invite_id, _ = add_invite(db, "RACE-RACE-RACE", admin.id)
+    resp = race_with_row_lock(
+        "SELECT id FROM invite_codes WHERE id = %s FOR UPDATE", (invite_id,),
+        "UPDATE invite_codes SET used_by = %s, used_at = NOW() WHERE id = %s", (member.id, invite_id),
+        lambda: client.delete(f"/api/admin/invite-codes/{invite_id}", headers=admin.headers),
+    )
+    assert resp.status_code == 409
+    codes = client.get("/api/admin/invite-batches", headers=admin.headers).json()["items"][0]["codes"]
+    assert [c["id"] for c in codes] == [invite_id]
+
+
+# ---------- 列表 ----------
+
+def test_invite_code_list_includes_usernames(client, db, make_user):
+    admin = make_user(UserRole.ADMIN)
+    member = make_user()
+    add_invite(db, "USEDCODE0002", admin.id, used_by=member.id, used_at=utcnow())
+    add_invite(db, "FRESHCODE002", admin.id)
+
+    items = _codes(client, admin)
+    assert items["USEDCODE0002"]["created_by_username"] == admin.username
+    assert items["USEDCODE0002"]["used_by_username"] == member.username
+    assert items["FRESHCODE002"]["used_by_username"] is None

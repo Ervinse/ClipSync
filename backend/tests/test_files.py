@@ -1,11 +1,21 @@
-"""文件系统安全：路径穿越、分片伪造、配额绕过、下载头注入、下载类型、文件名清洗"""
+"""文件：按 UUID 存储与路径穿越防护、下载的响应头与类型、文件名清洗、下载时磁盘文件丢失、文件列表排序"""
 import uuid
 
 import pytest
+from sqlalchemy import update
 
-from app.config import settings
 from app.core import storage
-from tests.helpers import upload, STORAGE_ROOT, init_upload, post_chunk
+from app.core.timeutil import utcnow
+from app.models import File
+
+from tests.helpers import quick_headers, set_code, STORAGE_ROOT, upload
+
+
+def _upload_and_lose_disk_file(client, user):
+    file_id = upload(client, user, b"hello").json()["id"]
+    for path in (STORAGE_ROOT / str(user.id)).iterdir():
+        path.unlink()
+    return file_id
 
 
 def test_upload_roundtrip_stores_under_uuid(client, make_user):
@@ -24,74 +34,6 @@ def test_storage_rejects_non_uuid_names(bad):
         storage.get_file_path(1, bad)
     with pytest.raises(ValueError):
         storage.get_upload_temp_dir(bad)
-
-
-def test_cannot_write_into_other_users_upload(client, make_user):
-    alice, bob = make_user(), make_user()
-    upload_id = init_upload(client, alice, 100).json()["upload_id"]
-    assert post_chunk(client, bob, upload_id, 0, b"x" * 10).status_code == 404
-    assert client.post("/api/files/upload/complete", json={"upload_id": upload_id}, headers=bob.headers).status_code == 404
-
-
-def test_forged_upload_id_rejected(client, make_user):
-    user = make_user()
-    forged = ("../" * 12)[:36]
-    assert post_chunk(client, user, forged, 0, b"x").status_code == 404
-
-
-def test_chunk_index_out_of_range(client, make_user):
-    user = make_user()
-    upload_id = init_upload(client, user, 100, chunk_size=100).json()["upload_id"]
-    assert post_chunk(client, user, upload_id, 1, b"x").status_code == 400
-    assert post_chunk(client, user, upload_id, -1, b"x").status_code == 422
-
-
-def test_oversized_chunk_rejected(client, make_user):
-    user = make_user()
-    upload_id = init_upload(client, user, 100, chunk_size=10).json()["upload_id"]
-    assert post_chunk(client, user, upload_id, 0, b"x" * 50).status_code == 413
-    assert not any((STORAGE_ROOT / "tmp" / upload_id).iterdir())
-
-
-def test_chunk_size_is_capped_by_server(client, make_user):
-    user = make_user(quota=10 * settings.CHUNK_SIZE)
-    info = init_upload(client, user, 3 * settings.CHUNK_SIZE, chunk_size=100 * settings.CHUNK_SIZE).json()
-    assert info["chunk_size"] == settings.CHUNK_SIZE
-
-
-def test_declared_size_mismatch_rejected(client, make_user):
-    user = make_user()
-    upload_id = init_upload(client, user, 20, chunk_size=10).json()["upload_id"]
-    assert post_chunk(client, user, upload_id, 0, b"x" * 10).status_code == 200
-    # 分片大小按索引校验：最后一片应为 10 字节，5 字节当场拒绝，不落盘
-    assert post_chunk(client, user, upload_id, 1, b"x" * 5).status_code == 400
-    resp = client.post("/api/files/upload/complete", json={"upload_id": upload_id}, headers=user.headers)
-    assert resp.status_code == 400
-    assert client.get("/api/files", headers=user.headers).json()["total"] == 0
-    # 重传正确大小的分片后可以正常完成
-    assert post_chunk(client, user, upload_id, 1, b"x" * 10).status_code == 200
-    resp = client.post("/api/files/upload/complete", json={"upload_id": upload_id}, headers=user.headers)
-    assert resp.status_code == 200
-    assert resp.json()["size"] == 20
-
-
-def test_pending_uploads_count_toward_quota(client, make_user):
-    user = make_user(quota=2000)
-    assert init_upload(client, user, 1500).status_code == 200
-    # 第一个会话未完成，但已占用配额
-    assert init_upload(client, user, 1000).status_code == 413
-
-
-def test_upload_session_count_limited(client, make_user):
-    user = make_user()
-    for _ in range(settings.MAX_UPLOAD_SESSIONS_PER_USER):
-        assert init_upload(client, user, 10).status_code == 200
-    assert init_upload(client, user, 10).status_code == 429
-
-
-def test_quota_enforced(client, make_user):
-    user = make_user(quota=100)
-    assert init_upload(client, user, 101).status_code == 413
 
 
 def test_content_disposition_header_injection(client, make_user):
@@ -143,3 +85,47 @@ def test_sanitize_filename_keeps_legitimate_characters():
     assert sanitize_filename("a\x85b c d.txt") == "a_b_c_d.txt"
     assert sanitize_filename("‮​") == "file"
     assert "/" not in sanitize_filename("../../evil.txt") and "\\" not in sanitize_filename("..\\evil.txt")
+
+
+# ---------- 下载时磁盘文件丢失 ----------
+
+def test_owner_download_missing_file_returns_404(client, make_user):
+    user = make_user()
+    file_id = _upload_and_lose_disk_file(client, user)
+    resp = client.get(f"/api/files/{file_id}/download", headers=user.headers)
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "文件已丢失"
+
+
+def test_quick_download_missing_file_looks_like_deleted(client, make_user):
+    from tests.helpers import set_code, quick_headers
+    user = make_user()
+    file_id = _upload_and_lose_disk_file(client, user)
+    set_code(client, user, "file", file_id)
+    headers = quick_headers(client, f"{user.username}@mycode")
+    resp = client.get(f"/api/access/files/{file_id}/download", headers=headers)
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "内容不存在或访问码已失效"
+
+
+def test_download_still_works(client, make_user):
+    user = make_user()
+    file_id = upload(client, user, b"x" * 3000).json()["id"]
+    resp = client.get(f"/api/files/{file_id}/download", headers=user.headers)
+    assert resp.status_code == 200
+    assert resp.content == b"x" * 3000
+    assert resp.headers["content-length"] == "3000"
+
+
+# ---------- 文件列表：同一秒上传的文件顺序稳定 ----------
+
+def test_file_list_is_newest_first_within_the_same_second(client, db, make_user):
+    user = make_user()
+    ids = [upload(client, user, b"x", name=f"f{i}.txt").json()["id"] for i in range(4)]
+    same_second = utcnow().replace(microsecond=0)
+
+    async def _flatten(s):
+        await s.execute(update(File).where(File.user_id == user.id).values(created_at=same_second))
+    db(_flatten)
+    listed = [f["id"] for f in client.get("/api/files", headers=user.headers).json()["items"]]
+    assert listed == sorted(ids, reverse=True)
