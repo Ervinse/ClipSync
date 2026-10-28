@@ -679,7 +679,7 @@ const MAX_DEPLOY_NOTE_CHARS = 200
 const deployInfo = computed(() => adminStore.deployInfo)
 const versionLabel = (version) => {
   if (!version) return '开发版本'
-  if (version === 'latest') return 'latest（master 最新构建）'
+  if (version === 'latest') return 'latest（最新构建）'
   return version
 }
 const shortCommit = (sha) => (sha ? sha.slice(0, 12) : '-')
