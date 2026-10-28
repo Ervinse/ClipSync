@@ -4,8 +4,8 @@
 
 .DESCRIPTION
   不重新构建镜像：给 build-release.ps1 为某个提交构建、已经测试过的 clipsync-backend / clipsync-frontend
-  镜像追加版本号标签，再导出镜像包、生成部署包和校验文件。build-release.ps1 的标签规范不变，
-  latest 标签不动、也不放进发布包。
+  镜像追加版本号标签，再导出镜像包、生成部署包和校验文件。只追加版本号标签，不改动已有的提交号标签
+  和 latest 标签；发布包里不含 latest。
 
   对应关系：Git 标签 v<版本号> → 提交 → 镜像 <镜像名>:<提交号>（build-release.ps1 打的标签）。
   开始前要求：
@@ -141,9 +141,9 @@ try {
     if (-not $FullCommit) {
         throw "找不到 Git 标签 $GitTag：先在要发布的提交上建标签（git tag -a $GitTag <提交号> -m `"说明`"），git tag -l 可列出已有标签"
     }
-    # 轻量标签也能解析出提交，但规范要求附注标签（带说明和打标签的人）
+    # 轻量标签也能解析出提交，但本项目的版本标签统一用附注标签（带说明和打标签的人）
     if ((Get-NativeValue git @("cat-file", "-t", "refs/tags/$GitTag")) -ne "tag") {
-        throw "Git 标签 $GitTag 是轻量标签：本项目的版本标签必须是附注标签（git tag -a）；已有标签不要移动，先问清楚再处理"
+        throw "Git 标签 $GitTag 是轻量标签：本项目的版本标签必须是附注标签。这个标签还没推送过时，先 git tag -d $GitTag 删除，再用 git tag -a 重建；已推送的标签不要移动"
     }
     $Commit = $FullCommit.Substring(0, 12)
     $Subject = Get-NativeValue git @("log", "-1", "--format=%s", $FullCommit)
@@ -173,7 +173,7 @@ try {
         $image = "${app}:$Commit"
         $id = Get-NativeValue docker @("image", "inspect", "--format", "{{.Id}}", $image)
         if (-not $id) {
-            throw "本机没有镜像 $image：先导入测试时的镜像包（docker load -i release\$Commit\clipsync-images-$Commit.tar.gz；用 -AppOnly 打的包文件名是 clipsync-images-$Commit-app.tar.gz），不要重新构建"
+            throw "本机没有镜像 $image：先导入测试时的镜像包（docker load -i release\$Commit\clipsync-images-$Commit.tar.gz；用 -AppOnly 打的包文件名是 clipsync-images-$Commit-app.tar.gz）。不要重新构建：重新构建得到的是另一份没有测试过的镜像"
         }
         # build-release.ps1 构建时写入的提交号，确认这个标签下确实是该提交构建的镜像。
         # 用 json 输出再解析：PowerShell 5.1 传给原生命令的参数里的双引号会被去掉，模板里不能带引号
@@ -272,7 +272,7 @@ try {
     # VERSION：在 build-release.ps1 的字段上增加 version= 与 published=；
     # latest=no 表示这个发布包里的镜像不带 latest 标签，built= 取镜像的构建时间
     # built= 与测试包的 VERSION、镜像里的 BUILD_INFO 是同一个时间：build-release.ps1 把它写进了镜像的 created 标签。
-    # 更早构建的镜像没有这个标签，退回用镜像创建时间换算成同样的 UTC 格式
+    # 镜像没有这个标签时（不是由 build-release.ps1 构建的），退回用镜像创建时间换算成同样的 UTC 格式
     $backendLabels = (Get-NativeValue docker @("image", "inspect", "--format", "{{json .Config.Labels}}", "clipsync-backend:$Commit")) | ConvertFrom-Json
     $built = $backendLabels.'org.opencontainers.image.created'
     if (-not $built) {
@@ -327,7 +327,7 @@ try {
     Write-Host "发布到 GitHub（本脚本不做远程操作，以下步骤请自己执行）：" -ForegroundColor Yellow
     Write-Host "  1. 推送 master 与标签：git push origin $MainBranch $GitTag"
     Write-Host "  2. 在 GitHub 仓库页面 Releases → Draft a new release，Choose a tag 选 $GitTag"
-    Write-Host "  3. 标题与正文用 release-notes\$GitTag.md；版本号带 - 后缀（如 -alpha.1）时勾选 Set as a pre-release"
+    Write-Host "  3. 填写标题与本版本的发布说明；版本号带 - 后缀（如 -alpha.1）时勾选 Set as a pre-release"
     Write-Host "  4. 上传 $OutDir 里的三个文件，然后 Publish release"
 } finally {
     Pop-Location

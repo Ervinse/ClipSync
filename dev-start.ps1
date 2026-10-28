@@ -51,7 +51,7 @@ Write-Host "[2/5] 启动数据库容器 $DbContainer ..."
 $state = docker inspect -f '{{.State.Status}}' $DbContainer 2>$null
 if ($LASTEXITCODE -ne 0) { Fail "找不到容器 $DbContainer，请先按 README 第 16 节「创建数据库」创建" }
 if ($state -ne 'running') {
-    # 容器起不来（如宿主机端口被占用）时立刻报出 Docker 给的原因，不要等 60 秒后只说「数据库没有就绪」
+    # 容器起不来（如宿主机端口被占用）时立刻报出 Docker 给的原因；否则要等下面 60 秒超时，且只能报「没有就绪」
     $startOutput = (docker start $DbContainer 2>&1 | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { Fail "数据库容器 $DbContainer 启动失败：$startOutput" }
 }

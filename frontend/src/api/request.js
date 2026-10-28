@@ -67,7 +67,7 @@ request.interceptors.response.use(
       const url = error.config?.url || ''
 
       // 401（凭证失效）或带 X-Auth-Error: disabled 的 403（账号被禁用）：已登录状态失效，登出并回登录页。
-      // 用响应头判断禁用而不是匹配中文 detail；普通「权限不足」的 403 不带该头，不受影响。
+      // 用响应头判断禁用：detail 是给人看的提示文字，随时可能调整，不适合做判断；普通「权限不足」的 403 不带该头，不受影响。
       // 登录 / 注册本身的 401 / 403 交给页面显示；公开访问页由 handleAuthLost 判断不跳转。
       const disabled = status === 403 && error.response.headers?.['x-auth-error'] === 'disabled'
       if ((status === 401 || disabled) && !NO_AUTH_LOST.some((p) => url.startsWith(p))) {
