@@ -1,5 +1,8 @@
 """测试辅助函数（无副作用，可被测试文件安全导入；不要从 conftest 导入，conftest 会被重复执行）"""
+import threading
 from pathlib import Path
+
+import pymysql
 
 from app.config import settings
 from app.core.timeutil import utcnow
@@ -113,3 +116,44 @@ def quick_headers(client, full_code):
     resp = quick_login(client, full_code)
     assert resp.status_code == 200, resp.text
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+def sync_connection():
+    """独立的同步连接：模拟「另一个终端」在请求处理中途直接改库"""
+    return pymysql.connect(
+        host=settings.DB_HOST, port=settings.DB_PORT, user=settings.DB_USER,
+        password=settings.DB_PASSWORD, database=settings.DB_NAME, autocommit=True,
+    )
+
+
+def race_with_row_lock(lock_sql, lock_params, change_sql, change_params, request):
+    """
+    让 request（返回响应的无参函数，在线程里发出）被行锁挡住，再从另一个连接改库并提交，放行后返回响应。
+    模拟「请求处理到一半，另一个终端同时改了同一行」的竞态，确定地复现，不靠运气。
+    """
+    conn = sync_connection()
+    outcome = {}
+
+    def _call():
+        try:
+            outcome["response"] = request()
+        except BaseException as exc:  # noqa: BLE001 - 带回主线程再抛出
+            outcome["error"] = exc
+
+    try:
+        conn.begin()
+        with conn.cursor() as cur:
+            cur.execute(lock_sql, lock_params)
+            thread = threading.Thread(target=_call)
+            thread.start()
+            thread.join(1.0)
+            assert thread.is_alive(), "请求没有被行锁挡住，测试没有意义"
+            cur.execute(change_sql, change_params)
+        conn.commit()
+        thread.join(15)
+        assert not thread.is_alive(), "放开行锁后请求仍未返回"
+    finally:
+        conn.close()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["response"]

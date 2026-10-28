@@ -1,14 +1,15 @@
-"""删除用户的完整清理（数据、磁盘目录、旧凭证与 WebSocket 失效）、超管不能删除或禁用自己、WebSocket 认证与断开、安全响应头"""
+"""管理后台：删除用户的完整清理、用户与文件列表、配额的上限与推送、邀请码批次与部署记录的备注"""
 import pytest
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 from starlette.websockets import WebSocketDisconnect
 
-from app.models import (
-    User, UserRole, File, Clipboard, ClipboardHistory, Text, InviteBatch, InviteCode,
-)
 from app.core.timeutil import utcnow
-from tests.helpers import upload, STORAGE_ROOT, set_code, new_text, add_invite, ws_connect
+from app.models import Clipboard, ClipboardHistory, File, InviteBatch, InviteCode, Text, User, UserRole
 
+from tests.helpers import add_invite, new_text, set_code, STORAGE_ROOT, upload, ws_connect
+
+
+# ---------- 删除用户 ----------
 
 def test_delete_user_removes_all_data(client, db, make_user):
     superadmin = make_user(UserRole.SUPERADMIN)
@@ -75,65 +76,68 @@ def test_delete_admin_handles_their_invite_batches(client, db, make_user):
     assert unused_batch != mixed_batch
 
 
-def test_superadmin_cannot_delete_or_disable_self(client, make_user):
-    superadmin = make_user(UserRole.SUPERADMIN)
-    assert client.delete(f"/api/admin/users/{superadmin.id}", headers=superadmin.headers).status_code == 400
-    assert client.patch(f"/api/admin/users/{superadmin.id}/status", json={"is_active": False},
-                        headers=superadmin.headers).status_code == 400
+# ---------- 用户与文件列表 ----------
+
+def test_user_list_file_stats(client, make_user):
+    admin = make_user(UserRole.ADMIN)
+    owner, empty = make_user(), make_user()
+    assert upload(client, owner, b"a" * 10).status_code == 200
+    assert upload(client, owner, b"b" * 5).status_code == 200
+
+    users = {u["id"]: u for u in client.get("/api/admin/users", headers=admin.headers).json()["items"]}
+    assert (users[owner.id]["used_bytes"], users[owner.id]["file_count"]) == (15, 2)
+    assert (users[empty.id]["used_bytes"], users[empty.id]["file_count"]) == (0, 0)
+
+    detail = client.get(f"/api/admin/users/{owner.id}", headers=admin.headers).json()
+    assert (detail["used_bytes"], detail["file_count"]) == (15, 2)
 
 
-def test_ws_accepts_valid_token_via_subprotocol(client, make_user):
-    user = make_user()
+def test_admin_files_order_stable_within_same_second(client, make_user):
+    admin, user = make_user(UserRole.ADMIN), make_user()
+    ids = [upload(client, user, b"x", name=f"f{i}.txt").json()["id"] for i in range(3)]
+    # created_at 精度只到秒，多条可能相同；按 id 兜底后最新在前
+    resp = client.get("/api/admin/files", headers=admin.headers)
+    assert resp.status_code == 200
+    assert [f["id"] for f in resp.json()["items"]] == sorted(ids, reverse=True)
+
+
+# ---------- 配额 ----------
+
+def test_quota_has_upper_bound(client, make_user):
+    superadmin, user = make_user(UserRole.SUPERADMIN), make_user()
+    resp = client.patch(f"/api/admin/users/{user.id}/quota", json={"quota_bytes": 2 ** 62}, headers=superadmin.headers)
+    assert resp.status_code == 422
+    resp = client.patch("/api/admin/settings", json={"default_quota_bytes": 2 ** 62}, headers=superadmin.headers)
+    assert resp.status_code == 422
+
+
+def test_quota_update_broadcasts_to_target_user(client, make_user):
+    superadmin, user = make_user(UserRole.SUPERADMIN), make_user()
     with ws_connect(client, user.token) as ws:
-        assert ws.accepted_subprotocol == "clipsync.v1"
-        ws.send_text('{"type":"ping"}')
-        assert ws.receive_json() == {"type": "pong"}
-
-
-@pytest.mark.parametrize("protocols", [None, ["clipsync.v1"], ["clipsync.v1", "bearer.garbage"]])
-def test_ws_rejects_missing_or_bad_token(client, protocols):
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect("/ws", subprotocols=protocols) as ws:
-            ws.receive_text()
-
-
-def test_ws_token_in_query_rejected(client, make_user):
-    user = make_user()
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/ws?token={user.token}") as ws:
-            ws.receive_text()
-
-
-def test_ws_rejects_disabled_user(client, make_user):
-    user = make_user(active=False)
-    with pytest.raises(WebSocketDisconnect):
-        with ws_connect(client, user.token) as ws:
-            ws.receive_text()
-
-
-def test_ws_receives_only_own_events(client, make_user):
-    alice, bob = make_user(), make_user()
-    with ws_connect(client, alice.token) as ws:
-        client.put("/api/clipboard", json={"content": "bob text"}, headers=bob.headers)
-        client.put("/api/clipboard", json={"content": "alice text"}, headers=alice.headers)
-        msg = ws.receive_json()
-        assert msg["type"] == "clipboard_updated"
-        # 推送只带信号，不带正文
-        assert "alice text" not in str(msg)
-
-
-def test_ws_closed_when_user_disabled(client, make_user):
-    superadmin = make_user(UserRole.SUPERADMIN)
-    user = make_user()
-    with ws_connect(client, user.token) as ws:
-        resp = client.patch(f"/api/admin/users/{user.id}/status", json={"is_active": False},
-                            headers=superadmin.headers)
+        resp = client.patch(f"/api/admin/users/{user.id}/quota",
+                            json={"quota_bytes": 1024 * 1024}, headers=superadmin.headers)
         assert resp.status_code == 200
-        with pytest.raises(WebSocketDisconnect):
-            ws.receive_text()
+        msg = ws.receive_json()
+        assert msg == {"type": "quota_updated", "data": {"quota_bytes": 1024 * 1024}}
 
 
-def test_security_headers_present(client):
-    resp = client.get("/")
-    assert resp.headers["x-content-type-options"] == "nosniff"
-    assert resp.headers["x-frame-options"] == "DENY"
+# ---------- 备注：先去首尾空格再校验长度 ----------
+
+def test_notes_with_surrounding_spaces_at_the_limit_are_accepted(client, db, make_user):
+    from app.models import Deployment
+
+    admin, superadmin = make_user(UserRole.ADMIN), make_user(UserRole.SUPERADMIN)
+    batch = client.post("/api/admin/invite-batches", json={"note": f" {'字' * 100} "}, headers=admin.headers)
+    assert batch.status_code == 200 and batch.json()["note"] == "字" * 100
+    patched = client.patch(f"/api/admin/invite-batches/{batch.json()['id']}", json={"note": f"  {'字' * 100}  "},
+                           headers=admin.headers)
+    assert patched.status_code == 200
+
+    async def _add(s):
+        record = Deployment(app_version="1.0.0", commit_sha="a" * 12, branch="master", deployed_at=utcnow(), note="")
+        s.add(record)
+        await s.flush()
+        return record.id
+    record_id = db(_add)
+    resp = client.patch(f"/api/admin/deployments/{record_id}", json={"note": f" {'字' * 200} "}, headers=superadmin.headers)
+    assert resp.status_code == 200 and resp.json()["note"] == "字" * 200

@@ -1,4 +1,7 @@
-"""站点显示开关 show_github_link：默认显示、管理员与超管可改、随 /auth/me 下发给所有登录用户、普通用户不能读写后台设置"""
+"""系统设置：GitHub 链接开关随 /auth/me 下发、普通用户不能读写后台设置、默认配额的脏数据回落、重复保存"""
+import pytest
+
+from app.config import settings
 from app.models import Setting, UserRole
 
 
@@ -56,3 +59,26 @@ def test_dirty_github_link_value_does_not_break_me(client, db, make_user):
 
     # 库里的值不是 true 时按关闭处理，接口不会 500
     assert _me(client, user)["show_github_link"] is False
+
+
+# ---------- 默认配额与重复保存 ----------
+
+@pytest.mark.parametrize("dirty", ["not-a-number", str(2 ** 62), "-5"])
+def test_dirty_default_quota_falls_back_to_env_default(client, db, make_user, dirty):
+    admin = make_user(UserRole.ADMIN)
+
+    async def _seed(s):
+        s.add(Setting(key="default_quota_bytes", value=dirty))
+    db(_seed)
+
+    resp = client.get("/api/admin/settings", headers=admin.headers)
+    assert resp.status_code == 200
+    assert resp.json()["default_quota_bytes"] == settings.DEFAULT_QUOTA_BYTES
+
+
+def test_settings_patch_upserts_repeatedly(client, make_user):
+    superadmin = make_user(UserRole.SUPERADMIN)
+    for enabled in [False, True, False]:
+        resp = client.patch("/api/admin/settings", json={"registration_enabled": enabled}, headers=superadmin.headers)
+        assert resp.status_code == 200
+        assert resp.json()["registration_enabled"] is enabled

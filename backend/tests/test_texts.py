@@ -1,8 +1,7 @@
-"""文本栏目：增删改查、归属隔离、数量与大小上限、冲突检测；云剪切板的版本号"""
-import pytest
-
+"""文本栏目：增删改查、归属隔离、数量与大小上限、冲突检测、没有变化的保存、标题去首尾空格"""
 from app.api import texts as texts_module
-from tests.helpers import new_text
+
+from tests.helpers import new_text, ws_connect
 
 
 def test_text_crud(client, make_user):
@@ -73,7 +72,7 @@ def test_text_conflict_detection(client, make_user):
     assert ok.status_code == 200
     stale = client.put(f"/api/texts/{text['id']}", json={"content": "b", "base_version": 1}, headers=user.headers)
     assert stale.status_code == 409
-    # 不带 base_version 直接覆盖（「仍然覆盖」）
+    # 不带 base_version 直接覆盖（对应前端冲突对话框的「仍然覆盖」）
     forced = client.put(f"/api/texts/{text['id']}", json={"content": "c"}, headers=user.headers)
     assert forced.status_code == 200 and forced.json()["version"] == 3
 
@@ -88,25 +87,39 @@ def test_text_events_broadcast(client, make_user):
         assert ws.receive_json()["type"] == "texts_changed"
 
 
-# ---------- 云剪切板的版本号与冲突检测 ----------
+# ---------- 没有变化的保存：不加版本号、不广播 ----------
 
-def test_clipboard_version_and_conflict(client, make_user):
+def test_saving_unchanged_text_keeps_version_and_does_not_broadcast(client, make_user):
     user = make_user()
-    assert client.get("/api/clipboard", headers=user.headers).json()["version"] == 0
-    first = client.put("/api/clipboard", json={"content": "a", "base_version": 0}, headers=user.headers)
-    assert first.status_code == 200 and first.json()["version"] == 1
-    stale = client.put("/api/clipboard", json={"content": "b", "base_version": 0}, headers=user.headers)
+    text = new_text(client, user, "正文", title="标题")
+    url = f"/api/texts/{text['id']}"
+    with ws_connect(client, user.token) as ws:
+        for body in ({}, {"content": "正文"}, {"title": "标题", "content": "正文", "base_version": 1}):
+            resp = client.put(url, json=body, headers=user.headers)
+            assert resp.status_code == 200 and resp.json()["version"] == 1 and resp.json()["content"] == "正文"
+        # 另一台设备带旧版本号保存不会被误判为冲突
+        assert client.put(url, json={"content": "新", "base_version": 1}, headers=user.headers).json()["version"] == 2
+        # 没有广播过无变化的保存：第一条收到的是真正修改的那次
+        assert ws.receive_json() == {"type": "texts_changed", "data": {"id": text["id"]}}
+    assert client.get(url, headers=user.headers).json()["version"] == 2
+
+
+def test_unchanged_text_save_still_checks_version(client, make_user):
+    user = make_user()
+    text = new_text(client, user, "v1")
+    client.put(f"/api/texts/{text['id']}", json={"content": "v2"}, headers=user.headers)
+    stale = client.put(f"/api/texts/{text['id']}", json={"content": "v2", "base_version": 1}, headers=user.headers)
     assert stale.status_code == 409
-    assert client.get("/api/clipboard", headers=user.headers).json()["content"] == "a"
 
 
-@pytest.mark.parametrize("with_code_first", [True, False])
-def test_clipboard_code_before_any_content(client, make_user, with_code_first):
-    # 还没有剪切板记录时也能先设访问码；随后第一次保存仍从版本 0 开始
-    from tests.helpers import set_code
+# ---------- 标题：先去首尾空格再校验长度 ----------
+
+def test_title_with_surrounding_spaces_at_the_limit_is_accepted(client, make_user):
     user = make_user()
-    if with_code_first:
-        set_code(client, user, "clipboard")
-    resp = client.put("/api/clipboard", json={"content": "first", "base_version": 0}, headers=user.headers)
-    assert resp.status_code == 200 and resp.json()["version"] == 1
-    assert resp.json()["access_code"] == ("mycode" if with_code_first else None)
+    padded = f"  {'字' * 100}  "
+    created = client.post("/api/texts", json={"title": padded, "content": "x"}, headers=user.headers)
+    assert created.status_code == 201 and created.json()["title"] == "字" * 100
+    updated = client.put(f"/api/texts/{created.json()['id']}", json={"title": padded + " "}, headers=user.headers)
+    assert updated.status_code == 200
+    too_long = client.post("/api/texts", json={"title": "字" * 101}, headers=user.headers)
+    assert too_long.status_code == 422

@@ -5,10 +5,12 @@ import pytest
 from sqlalchemy import update
 from starlette.websockets import WebSocketDisconnect
 
-from app.models import User, Text, File, Clipboard
-from app.core.timeutil import utcnow
+from app.core import quick_access
 from app.core.quick_access import MAX_FAILURES
-from tests.helpers import upload, set_code, new_text, quick_login, quick_headers, ws_connect
+from app.core.timeutil import utcnow
+from app.models import Clipboard, File, Text, User, UserRole
+
+from tests.helpers import new_text, quick_headers, quick_login, set_code, upload, ws_connect
 
 
 # ---------- 设置访问码 ----------
@@ -426,7 +428,7 @@ def test_quick_login_is_rate_limited_per_ip(client):
     assert statuses[30] == 429
 
 
-# ---------- 补充：已签发的凭证随访问码失效、越权访问 ----------
+# ---------- 已签发的凭证随访问码失效、越权访问 ----------
 
 def test_token_issued_before_expiry_stops_working_after_it(client, db, make_user):
     """先换到凭证，访问码随后过期：已拿到的凭证立即返回 401，不用等凭证自己的 2 小时到期"""
@@ -592,25 +594,7 @@ def test_setting_code_broadcasts_access_codes_changed(client, make_user):
         assert ws.receive_json()["type"] == "access_codes_changed"
 
 
-# ---------- 清理脚本与统计 ----------
-
-def test_cleanup_clears_expired_codes_but_keeps_content(client, db, make_user):
-    from scripts import cleanup_expired
-    user = make_user()
-    text_id = new_text(client, user, "keep me")["id"]
-    file_id = upload(client, user, b"data").json()["id"]
-    set_code(client, user, "text", text_id, code="old1")
-    set_code(client, user, "file", file_id, code="live")
-
-    async def _expire(s):
-        await s.execute(update(Text).where(Text.id == text_id).values(access_expires_at=utcnow() - timedelta(minutes=1)))
-    db(_expire)
-    client.portal.call(cleanup_expired.cleanup)
-
-    text = client.get(f"/api/texts/{text_id}", headers=user.headers).json()
-    assert text["content"] == "keep me" and text["access_code"] is None and text["access_expires_at"] is None
-    assert client.get("/api/files", headers=user.headers).json()["items"][0]["access_code"] == "live"
-
+# ---------- 统计 ----------
 
 def test_stats_count_distinct_codes(client, db, make_user):
     from app.models import UserRole
@@ -631,3 +615,27 @@ def test_stats_count_distinct_codes(client, db, make_user):
     stats = client.get("/api/admin/stats", headers=admin.headers).json()
     assert stats["total_access_codes"] == 4
     assert stats["active_access_codes"] == 2
+
+
+# ---------- 提交之后通知快速访问页失败：接口仍然成功 ----------
+
+def test_notify_failure_after_commit_does_not_turn_into_500(client, make_user, monkeypatch):
+    user = make_user()
+    text = new_text(client, user, "v1")
+    set_code(client, user, "text", text["id"])
+    headers = quick_headers(client, f"{user.username}@mycode")
+
+    # 只替换 quick_access 模块里的校验：notify_quick_viewers 回库确认访问码时用它；
+    # ws.py 握手与心跳用的是自己导入的引用，不受影响
+    async def broken(*args, **kwargs):
+        raise RuntimeError("simulated: lost connection while checking the code")
+    monkeypatch.setattr(quick_access, "quick_access_is_valid", broken)
+
+    token = headers["Authorization"].split()[1]
+    with client.websocket_connect("/ws", subprotocols=["clipsync.v1", f"bearer.{token}"]) as ws:
+        # 先走一次心跳：收到 pong 说明服务端已登记这条快速访问连接，之后的通知才会回库查询
+        ws.send_text('{"type":"ping"}')
+        assert ws.receive_json() == {"type": "pong"}
+        resp = client.put(f"/api/texts/{text['id']}", json={"content": "v2", "base_version": 1}, headers=user.headers)
+        assert resp.status_code == 200 and resp.json()["version"] == 2
+        assert client.delete(f"/api/texts/{text['id']}", headers=user.headers).status_code == 204
