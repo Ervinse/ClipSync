@@ -99,7 +99,7 @@
 5. **发布包与测试包的差别**：部署包里 `.env.example` 的 `CLIPSYNC_TAG` 预填 `<版本号>`；`VERSION` 增加 `version=` 与 `published=`，`branch=` 固定为 `master`，`latest=no`，`built=` 取镜像的构建时间。`docker-compose.yml` 等其他文件与该提交完全相同，**不修改 compose**。
 6. **核对产物**：`sha256sum -c SHA256SUMS`；SHA256SUMS 无 BOM、只用 LF；部署包内 `VERSION` 与 `.env.example` 的 `CLIPSYNC_TAG`；镜像包 `manifest.json` 的 `RepoTags`。装有 Docker 时在临时目录解压部署包、用发布包 `docker load` 后以版本号 `docker compose up -d` 启动一次，`health_check.sh` 显示版本号与运行中的提交，用完 `docker compose down -v` 并删除临时目录（先确认没有同名 `clipsync` 项目的容器和数据卷）。
 7. **镜像 ID**：开发机启用 containerd 镜像存储时，本机 `docker images` 的 IMAGE ID 与服务器上的不同；与服务器测试版本核对时以脚本最后打印的镜像 ID（导出包 `manifest.json` 的配置摘要）为准。
-8. **notes**：按「发布与发布说明」更新 `release-notes/v<版本号>.md` 与 `.internal.md`，把三个文件的 SHA-256 与镜像 ID 记入 `.internal.md`。
+8. **notes**：按「发布与发布说明」写 `release-notes/v<版本号>.md`，内容即发布页正文，原样粘贴到 GitHub Release。
 9. **推送与发布**：项目维护者执行 `git push origin master v<版本号>`，然后在 GitHub 网页创建 Release（选标签、贴 notes、预发布版勾选 Set as a pre-release、上传 `release/<版本号>/` 的三个文件）。
 
 ## 发布与发布说明（产物与 notes 的存放、写 notes 的规矩）
@@ -108,11 +108,9 @@
   - 测试构建：`release/<commit>/`，由 `build-release.ps1` 直接输出。
   - 正式版本：`release/<版本号>/`，由 `publish-release.ps1` 输出，放发布到 GitHub Release 的三个文件。
   - 清理磁盘时按子目录删除；已发布版本的目录与其对应的测试构建目录保留到下一个正式版发布后。
-- **发布说明目录 `release-notes/`**（`.git/info/exclude` 本地忽略，不进 git，与 `release/` 分开，不随产物清理）。每个版本两个文件：
-  - `v<版本号>.md`：发布页正文，原样粘贴到 GitHub Release。
-  - `v<版本号>.internal.md`：内部记录，不发布。内容：标签对应的完整提交、对应测试构建目录及其 SHA-256、正式发布文件的 SHA-256、测试情况、改动范围、遗留事项。
+- **发布说明目录 `release-notes/`**（`.git/info/exclude` 本地忽略，不进 git，与 `release/` 分开，不随产物清理）：每个版本一个 `v<版本号>.md`，内容即发布页正文，原样粘贴到 GitHub Release。
 - **写 notes 的规矩**：
-  - 动笔前先读上一版的 `.internal.md`，用 `git log v<上一版>..v<新版> --first-parent --oneline` 查本版改动范围。
+  - 动笔前用 `git log v<上一版>..v<新版> --first-parent --oneline` 查本版改动范围。
   - 发布页正文的读者是下载部署的使用者：不提开发者本人、开发机或某台服务器，不写内部流程。
   - **首个版本（alpha.1）写完整**：功能、部署、安全、已知限制。**之后的版本只写相比上一版的变化**，简明扼要，不复述项目介绍、功能清单和未变的部署说明。
   - **发布页格式**：标题只用中文，不加英文，按以下结构写；没有内容的节整节省略：
@@ -137,7 +135,7 @@
 
     两个包来自提交 `<提交号>`，镜像标签为 `<版本号>`（不带 `latest`）。
     ```
-  - 打包脚本、CONTRIBUTING.md、CLAUDE.md、测试等开发流程上的改动不进发布页，只记入 `.internal.md`。
+  - 打包脚本、CONTRIBUTING.md、CLAUDE.md、测试等开发流程上的改动不进发布页；这类改动看 git 提交信息。
   - 文件名、标签、提交号、校验值必须对照实际产物核对后再写（`sha256sum` 实算、部署包内 `VERSION` 实读），不凭记忆填写。
 - 发布到 GitHub（推送标签、创建 Release、上传文件）由项目维护者执行，见「Git 工作流程」中的远程操作规则。
 
