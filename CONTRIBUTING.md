@@ -99,7 +99,7 @@
 5. **发布包与测试包的差别**：部署包里 `.env.example` 的 `CLIPSYNC_TAG` 预填 `<版本号>`；`VERSION` 增加 `version=` 与 `published=`，`branch=` 固定为 `master`，`latest=no`，`built=` 取镜像的构建时间。`docker-compose.yml` 等其他文件与该提交完全相同，**不修改 compose**。
 6. **核对产物**：`sha256sum -c SHA256SUMS`；SHA256SUMS 无 BOM、只用 LF；部署包内 `VERSION` 与 `.env.example` 的 `CLIPSYNC_TAG`；镜像包 `manifest.json` 的 `RepoTags`。装有 Docker 时在临时目录解压部署包、用发布包 `docker load` 后以版本号 `docker compose up -d` 启动一次，`health_check.sh` 显示版本号与运行中的提交，用完 `docker compose down -v` 并删除临时目录（先确认没有同名 `clipsync` 项目的容器和数据卷）。
 7. **镜像 ID**：开发机启用 containerd 镜像存储时，本机 `docker images` 的 IMAGE ID 与服务器上的不同；与服务器测试版本核对时以脚本最后打印的镜像 ID（导出包 `manifest.json` 的配置摘要）为准。
-8. **notes**：按「发布与发布说明」写 `release-notes/v<版本号>.md`，内容即发布页正文，原样粘贴到 GitHub Release。
+8. **notes**：按「发布与发布说明」写正文，先给项目维护者过目确认，再写入 `release-notes/v<版本号>.md`；内容即发布页正文，原样粘贴到 GitHub Release。
 9. **推送与发布**：项目维护者执行 `git push origin master v<版本号>`，然后在 GitHub 网页创建 Release（选标签、贴 notes、预发布版勾选 Set as a pre-release、上传 `release/<版本号>/` 的三个文件）。
 
 ## 发布与发布说明（产物与 notes 的存放、写 notes 的规矩）
@@ -110,6 +110,7 @@
   - 清理磁盘时按子目录删除；已发布版本的目录与其对应的测试构建目录保留到下一个正式版发布后。
 - **发布说明目录 `release-notes/`**（`.git/info/exclude` 本地忽略，不进 git，与 `release/` 分开，不随产物清理）：每个版本一个 `v<版本号>.md`，内容即发布页正文，原样粘贴到 GitHub Release。
 - **写 notes 的规矩**：
+  - **先出草稿再落盘**：整篇正文先在对话里给项目维护者过目，确认后才写入 `release-notes/v<版本号>.md`；未确认前不动笔写文件，也不新建文件。
   - 动笔前用 `git log v<上一版>..v<新版> --first-parent --oneline` 查本版改动范围。
   - 发布页正文的读者是下载部署的使用者：不提开发者本人、开发机或某台服务器，不写内部流程。
   - **首个版本（alpha.1）写完整**：功能、部署、安全、已知限制。**之后的版本只写相比上一版的变化**，简明扼要，不复述项目介绍、功能清单和未变的部署说明。
