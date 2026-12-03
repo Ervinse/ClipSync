@@ -51,3 +51,28 @@
 - **会话开始时看一眼**：与当前工作相关的笔记先读；有未结的笔记时向用户列出。
 - **笔记只管理执行信息**：业务规则以 README.md 为准，开发规范以 CONTRIBUTING.md 为准；笔记保留阶段目标、验收条件、实际进度和待处理事项，不复制整套规范。继续任务前先核对笔记与正式文档是否一致。
 - **结案**：问题解决后，需要长期保留的结论写进正式文档或代码注释，再删除笔记；删除前先告诉用户（笔记不进 git，删了无法找回）。
+
+## 部署文档命名规则（deployment/）
+
+格式：`DEPLOYMENT.{受众}.{系统}.v{版本}.md`
+
+**三个字段从左到右越来越可选：**
+- `{受众}`：`user`（普通用户/公开）、`personal`（个人小白版）、`agent`（agent 任务契约）
+- `{系统}`：`rocky9`、`ubuntu22`、`debian12` 等；通用版省略此段
+- `v{版本}`：`v1.2`、`v1.3` 等；不绑定特定版本时省略
+
+**哪些进 git、哪些留本机：**
+- `DEPLOYMENT.md`（无中间段，公开通用手册）→ 进 git
+- `DEPLOYMENT.user*.md`（普通用户版，含各系统专版）→ 进 git
+- `DEPLOYMENT.personal*.md`（个人小白版）→ 本机，`.git/info/exclude` 已排除
+- `DEPLOYMENT.agent*.md`（agent 任务契约）→ 本机，`.git/info/exclude` 已排除
+
+**示例：**
+```
+DEPLOYMENT.md                        # 公开通用手册（进 git）
+DEPLOYMENT.user.rocky9.md           # 普通用户 · Rocky 9 专版（进 git）
+DEPLOYMENT.user.rocky9.v1.2.md      # 普通用户 · Rocky 9 · 1.2 版存档（进 git）
+DEPLOYMENT.personal.rocky9.md       # 个人小白版 · Rocky 9（本机）
+DEPLOYMENT.agent.md                 # agent 通用契约（本机）
+DEPLOYMENT.agent.rocky9.md         # agent · Rocky 9（本机）
+```
