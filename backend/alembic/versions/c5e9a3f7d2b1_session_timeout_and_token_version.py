@@ -30,8 +30,9 @@ def upgrade() -> None:
     )
 
     # 写入默认系统设置（INSERT IGNORE：已有记录时不覆盖）
+    # 注意：`key` 是 MySQL 保留字，必须用反引号转义
     op.execute(
-        "INSERT IGNORE INTO settings (key, value, updated_at) VALUES "
+        "INSERT IGNORE INTO settings (`key`, value, updated_at) VALUES "
         "('session_timeout_enabled', 'true', NOW()), "
         "('session_timeout_minutes', '120', NOW())"
     )
