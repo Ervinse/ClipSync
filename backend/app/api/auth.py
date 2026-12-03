@@ -1,4 +1,6 @@
-"""认证路由：注册 / 登录 / 当前用户信息"""
+"""认证路由：注册 / 登录 / 当前用户信息 / token 刷新"""
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select, func
@@ -13,15 +15,41 @@ from ..core.security import (
     verify_password,
     burn_password_check,
     create_access_token,
+    decode_access_token,
+    get_user_id_from_payload,
+    get_token_version_from_payload,
 )
 from ..core.deps import get_current_user
-from ..core.app_settings import get_registration_enabled, get_default_quota_bytes, get_show_github_link
+from ..core.app_settings import (
+    get_registration_enabled,
+    get_default_quota_bytes,
+    get_show_github_link,
+    get_session_timeout_enabled,
+    get_session_timeout_minutes,
+)
 from ..core.timeutil import utcnow
 from ..core.invite_code import normalize_invite_code
 from ..rate_limit import limiter
 from .files import upload_reserved_bytes
 
 router = APIRouter()
+
+
+async def _issue_token(db: AsyncSession, user: User) -> str:
+    """
+    按系统设置签发 JWT：会话超时启用时 exp = 配置时长，否则用 JWT_EXPIRE_MINUTES（长期）。
+    token_version 写入 ver：管理员踢人（递增版本号）后旧 token 立即失效。
+    """
+    timeout_enabled = await get_session_timeout_enabled(db)
+    if timeout_enabled:
+        minutes = await get_session_timeout_minutes(db)
+        expires_delta = timedelta(minutes=minutes)
+    else:
+        expires_delta = None  # 落到 create_access_token 的默认 JWT_EXPIRE_MINUTES
+    return create_access_token(
+        data={"sub": str(user.id), "ver": user.token_version},
+        expires_delta=expires_delta,
+    )
 
 
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
@@ -107,7 +135,7 @@ async def register(
 
     await db.commit()
 
-    access_token = create_access_token(data={"sub": str(new_user.id)})
+    access_token = await _issue_token(db, new_user)
     return Token(access_token=access_token)
 
 
@@ -149,7 +177,7 @@ async def login(
             detail="用户已被禁用",
         )
 
-    access_token = create_access_token(data={"sub": str(user.id)})
+    access_token = await _issue_token(db, user)
     return Token(access_token=access_token)
 
 
@@ -178,4 +206,27 @@ async def get_current_user_info(
         used_bytes=used_bytes,
         reserved_bytes=await upload_reserved_bytes(db, current_user.id),
         show_github_link=await get_show_github_link(db),
+        session_timeout_minutes=(
+            await get_session_timeout_minutes(db)
+            if await get_session_timeout_enabled(db)
+            else 0
+        ),
     )
+
+
+@router.post("/refresh", response_model=Token)
+@limiter.limit("30/minute")
+async def refresh_token(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    刷新 JWT：在 token 仍有效期内调用，返回新 token（exp 顺延，ver 不变）。
+    前端在 token 快到期前调用，实现"有活动则自动续期"的会话超时逻辑。
+
+    安全红线：必须持有有效 token 才能刷新（已过期或已被踢出的不能刷）。
+    限流 30 次/分钟，防止客户端 bug 造成洪泛。
+    """
+    access_token = await _issue_token(db, current_user)
+    return Token(access_token=access_token)

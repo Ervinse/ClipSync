@@ -150,6 +150,8 @@ class SystemSettingsResponse(BaseModel):
     default_quota_bytes: int
     registration_enabled: bool
     show_github_link: bool
+    session_timeout_enabled: bool
+    session_timeout_minutes: int
 
     class Config:
         from_attributes = True
@@ -160,6 +162,11 @@ class UpdateSystemSettings(BaseModel):
     default_quota_bytes: Optional[int] = Field(None, ge=0, le=MAX_QUOTA_BYTES, description="默认配额（字节，最大 1TB）")
     registration_enabled: Optional[bool] = Field(None, description="是否开放注册")
     show_github_link: Optional[bool] = Field(None, description="登录后侧栏是否显示 GitHub 链接")
+    session_timeout_enabled: Optional[bool] = Field(None, description="是否启用会话超时自动退出")
+    session_timeout_minutes: Optional[int] = Field(
+        None, ge=1, le=20160,
+        description="会话超时时长（分钟，1–20160；仅 session_timeout_enabled=true 时生效）"
+    )
 
 
 MAX_DEPLOYMENT_NOTE_CHARS = 200

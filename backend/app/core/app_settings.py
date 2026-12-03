@@ -7,6 +7,12 @@ from ..config import settings
 from ..models import Setting
 from ..schemas.admin import MAX_QUOTA_BYTES
 
+# 会话超时：未配置时的默认值
+SESSION_TIMEOUT_ENABLED_DEFAULT = True
+SESSION_TIMEOUT_MINUTES_DEFAULT = 120
+SESSION_TIMEOUT_MINUTES_MIN = 1
+SESSION_TIMEOUT_MINUTES_MAX = 20160  # 14 天上限
+
 
 async def _get_value(db: AsyncSession, key: str) -> str | None:
     result = await db.execute(select(Setting.value).where(Setting.key == key))
@@ -38,3 +44,25 @@ async def get_default_quota_bytes(db: AsyncSession) -> int:
     if quota < 0 or quota > MAX_QUOTA_BYTES:
         return settings.DEFAULT_QUOTA_BYTES
     return quota
+
+
+async def get_session_timeout_enabled(db: AsyncSession) -> bool:
+    """会话超时开关（未配置时默认启用）"""
+    value = await _get_value(db, "session_timeout_enabled")
+    if value is None:
+        return SESSION_TIMEOUT_ENABLED_DEFAULT
+    return value.lower() == "true"
+
+
+async def get_session_timeout_minutes(db: AsyncSession) -> int:
+    """会话超时时长（分钟）；脏数据或超出范围时回落默认值"""
+    value = await _get_value(db, "session_timeout_minutes")
+    if value is None:
+        return SESSION_TIMEOUT_MINUTES_DEFAULT
+    try:
+        minutes = int(value)
+    except ValueError:
+        return SESSION_TIMEOUT_MINUTES_DEFAULT
+    if minutes < SESSION_TIMEOUT_MINUTES_MIN or minutes > SESSION_TIMEOUT_MINUTES_MAX:
+        return SESSION_TIMEOUT_MINUTES_DEFAULT
+    return minutes

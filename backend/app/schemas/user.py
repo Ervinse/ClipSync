@@ -54,3 +54,4 @@ class UserWithStats(UserResponse):
     used_bytes: int  # 已用空间（需要业务层计算）
     reserved_bytes: int  # 进行中上传会话占用的配额
     show_github_link: bool  # 系统设置：侧栏是否显示 GitHub 链接（普通用户读不了后台设置接口，随 /auth/me 下发）
+    session_timeout_minutes: int  # 会话超时时长（分钟）；0 表示未启用，前端据此启动/停用超时监控

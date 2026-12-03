@@ -92,6 +92,18 @@ export const useAdminStore = defineStore('admin', {
     },
 
     /**
+     * 强制踢出用户：递增其 token_version，所有现存 token 立即失效
+     */
+    async kickUser(userId) {
+      try {
+        await api.admin.users.kick(userId)
+      } catch (error) {
+        console.error('踢出用户失败:', error)
+        throw error
+      }
+    },
+
+    /**
      * 修改用户角色（仅超管；role 为 'user' 或 'admin'）
      */
     async updateUserRole(userId, role) {

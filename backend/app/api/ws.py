@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 from ..database import AsyncSessionLocal
 from ..models import User
-from ..core.security import decode_access_token, get_user_id_from_payload
+from ..core.security import decode_access_token, get_user_id_from_payload, get_token_version_from_payload
 from ..core.quick_access import parse_quick_payload, quick_access_is_valid
 from ..core.ws_manager import manager
 
@@ -40,6 +40,7 @@ class _Peer:
     user_id: int  # 登录连接为用户本人，快速访问连接为访问码的属主
     quick_code: str | None = None
     expires_at: float = 0  # 快速访问凭证的到期时间（Unix 秒）
+    token_version: int = 1  # 登录连接：握手时的 token 版本号，_still_valid 周期性核对
 
 
 def _extract_token(websocket: WebSocket) -> str | None:
@@ -55,7 +56,7 @@ def _extract_token(websocket: WebSocket) -> str | None:
 
 
 async def _authenticate(websocket: WebSocket) -> _Peer | None:
-    """安全红线：校验签名 + 过期 + 用户存在且未禁用；快速访问凭证还要求访问码下仍有内容"""
+    """安全红线：校验签名 + 过期 + 用户存在且未禁用 + token_version；快速访问凭证还要求访问码下仍有内容"""
     payload = decode_access_token(_extract_token(websocket) or "")
     user_id = get_user_id_from_payload(payload)
     if user_id is not None:
@@ -64,7 +65,13 @@ async def _authenticate(websocket: WebSocket) -> _Peer | None:
             user = result.scalar_one_or_none()
         if user is None or not user.is_active:
             return None
-        return _Peer(user_id=user.id)
+        # token_version 校验：None 表示旧格式 token，回落版本 1
+        token_ver = get_token_version_from_payload(payload)
+        if token_ver is None:
+            token_ver = 1
+        if token_ver != user.token_version:
+            return None
+        return _Peer(user_id=user.id, token_version=user.token_version)
 
     quick = parse_quick_payload(payload)
     if quick is None:
@@ -77,11 +84,17 @@ async def _authenticate(websocket: WebSocket) -> _Peer | None:
 
 
 async def _still_valid(peer: _Peer) -> bool:
-    """连接是否仍然有效：登录连接要求用户存在且未禁用；快速访问连接要求凭证未到期、访问码下仍有内容"""
+    """连接是否仍然有效：登录连接要求用户存在且未禁用且 token_version 匹配；快速访问连接要求凭证未到期、访问码下仍有内容"""
     async with AsyncSessionLocal() as db:
         if peer.quick_code is None:
-            result = await db.execute(select(User.is_active).where(User.id == peer.user_id))
-            return bool(result.scalar_one_or_none())
+            result = await db.execute(
+                select(User.is_active, User.token_version).where(User.id == peer.user_id)
+            )
+            row = result.one_or_none()
+            if row is None:
+                return False
+            is_active, token_version = row
+            return bool(is_active) and token_version == peer.token_version
         if time.time() >= peer.expires_at:
             return False
         return await quick_access_is_valid(db, peer.user_id, peer.quick_code)

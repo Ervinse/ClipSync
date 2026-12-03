@@ -18,6 +18,10 @@ export default {
     updateStatus(id, isActive) {
       return request.patch(`/admin/users/${id}/status`, { is_active: isActive })
     },
+    // 强制踢出：递增 token_version，所有现存 token 立即失效
+    kick(id) {
+      return request.post(`/admin/users/${id}/kick`)
+    },
     // role: 'user' | 'admin'（仅超管）
     updateRole(id, role) {
       return request.patch(`/admin/users/${id}/role`, { role })

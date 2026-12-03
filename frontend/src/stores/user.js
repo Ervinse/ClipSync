@@ -10,9 +10,41 @@ import { useTextsStore } from './texts'
 import { useFilesStore } from './files'
 import { useAccessStore } from './access'
 import { useAdminStore } from './admin'
+import { sessionTimeout } from '../utils/session-timeout'
 
 // /auth/me 只在凭证失效（401）或账号被禁用（403）时返回这两个状态码
 const isAuthError = (error) => error?.status === 401 || error?.status === 403
+
+// 从 JWT 里解出 payload（不验签，签名由后端验；这里只取 exp 供前端做超时/刷新调度）
+function decodeTokenExp(token) {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : 0
+  } catch {
+    return 0
+  }
+}
+
+// 会话超时设置：从 /auth/me 返回的 session_timeout_minutes 启动监控（0 表示禁用超时检查）
+function startSessionTimeout(timeoutMinutes) {
+  const token = storeToken()
+  if (!token) return
+  const expiresAt = decodeTokenExp(token)
+  sessionTimeout.start(timeoutMinutes, expiresAt, () => useUserStore().handleAuthLost(), async () => {
+    try {
+      const data = await api.auth.refresh()
+      useUserStore().token = data.access_token
+      localStorage.setItem('access_token', data.access_token)
+      sessionTimeout.updateExpiry(decodeTokenExp(data.access_token))
+    } catch {
+      // 刷新失败：交给下一次检查 / 请求拦截器处理
+    }
+  })
+}
+
+function storeToken() {
+  return localStorage.getItem('access_token') || ''
+}
 
 export const useUserStore = defineStore('user', {
   state: () => ({
@@ -76,6 +108,7 @@ export const useUserStore = defineStore('user', {
       }
 
       ws.connect(this.token)
+      startSessionTimeout(this.userInfo?.session_timeout_minutes ?? 0)
       return true
     },
 
@@ -111,6 +144,7 @@ export const useUserStore = defineStore('user', {
       this.isLoggedIn = false
       this.connectionError = ''
       localStorage.removeItem('access_token')
+      sessionTimeout.stop()
       ws.disconnect()
 
       // 上传循环不能带着已清掉的 token 继续发请求，也不能去碰马上被重置的 store
@@ -154,6 +188,7 @@ export const useUserStore = defineStore('user', {
       try {
         await this.fetchUserInfo()
         ws.connect(this.token)
+        startSessionTimeout(this.userInfo?.session_timeout_minutes ?? 0)
       } catch (error) {
         if (!isAuthError(error)) {
           this.connectionError = '暂时无法连接服务器，登录状态已保留，请稍后刷新页面'

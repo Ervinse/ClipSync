@@ -17,7 +17,7 @@ const request = axios.create({
 })
 
 // 这些请求返回 401 / 403 只表示「凭证不对 / 账号已禁用」，不代表已登录状态失效，不能整页跳转
-const NO_AUTH_LOST = ['/auth/login', '/auth/register']
+const NO_AUTH_LOST = ['/auth/login', '/auth/register', '/auth/refresh']
 
 // 请求拦截器：自动附加 Token（用本标签页 store 里的 token，不读 localStorage，避免多标签页串号）
 request.interceptors.request.use(

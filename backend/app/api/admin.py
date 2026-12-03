@@ -62,6 +62,8 @@ from ..core.app_settings import (
     get_default_quota_bytes,
     get_registration_enabled,
     get_show_github_link,
+    get_session_timeout_enabled,
+    get_session_timeout_minutes,
 )
 from ..core.quick_access import CODED_MODELS
 from ..core.invite_code import generate_invite_code
@@ -303,6 +305,40 @@ async def update_user_status(
 
     # expire_on_commit=False，提交后属性仍可直接读取，无需 refresh
     return await _build_user_detail(db, user)
+
+
+@router.post("/users/{user_id}/kick", status_code=status.HTTP_204_NO_CONTENT)
+async def kick_user(
+    user_id: int,
+    current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.SUPERADMIN)),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    强制踢出用户：递增 token_version，该用户所有现存 token 下次请求时立即 401。
+    同时断开其 WebSocket 连接。
+
+    权限：admin（只能踢普通用户）+ superadmin（不能踢其他 superadmin）
+    """
+    user = await _get_user_or_404(db, user_id)
+
+    if user.id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="不能踢出自己",
+        )
+
+    if user.role == UserRole.SUPERADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="不能踢出其他超级管理员",
+        )
+    _ensure_admin_targets_plain_user(current_user, user)
+
+    user.token_version = (user.token_version or 1) + 1
+    await db.commit()
+
+    # 断开实时连接（token_version 失效后 WS 重连握手也会被拦截）
+    await manager.disconnect_user(user.id)
 
 
 @router.patch("/users/{user_id}/role", response_model=AdminUserDetail)
@@ -715,6 +751,8 @@ async def _read_system_settings(db: AsyncSession) -> SystemSettingsResponse:
         default_quota_bytes=await get_default_quota_bytes(db),
         registration_enabled=await get_registration_enabled(db),
         show_github_link=await get_show_github_link(db),
+        session_timeout_enabled=await get_session_timeout_enabled(db),
+        session_timeout_minutes=await get_session_timeout_minutes(db),
     )
 
 
@@ -748,6 +786,14 @@ async def update_system_settings(
         await _upsert_setting(
             db, "show_github_link", "true" if data.show_github_link else "false"
         )
+
+    if data.session_timeout_enabled is not None:
+        await _upsert_setting(
+            db, "session_timeout_enabled", "true" if data.session_timeout_enabled else "false"
+        )
+
+    if data.session_timeout_minutes is not None:
+        await _upsert_setting(db, "session_timeout_minutes", str(data.session_timeout_minutes))
 
     await db.commit()
     return await _read_system_settings(db)

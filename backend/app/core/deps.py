@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
 from ..models import User, UserRole
-from .security import decode_access_token, get_user_id_from_payload
+from .security import decode_access_token, get_user_id_from_payload, get_token_version_from_payload
 
 # auto_error=False：缺少 token 时由下方统一返回 401（前端据此跳转登录页）
 security = HTTPBearer(auto_error=False)
@@ -21,6 +21,7 @@ async def get_current_user(
     """
     依赖注入：解析 JWT，返回当前登录用户。
     安全红线：所有需要登录的接口都必须通过此依赖获取用户；每次请求都回库校验用户存在且未禁用。
+    token_version 校验：token 里的 ver 与数据库里的 token_version 不一致时，视为已被踢出，返回 401。
     """
     if credentials is None:
         raise HTTPException(
@@ -29,7 +30,8 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    user_id = get_user_id_from_payload(decode_access_token(credentials.credentials))
+    payload = decode_access_token(credentials.credentials)
+    user_id = get_user_id_from_payload(payload)
     if user_id is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -52,6 +54,17 @@ async def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="用户已被禁用",
             headers={"X-Auth-Error": "disabled"},
+        )
+
+    # token_version 校验：None 表示旧格式 token，回落到版本 1 兼容处理
+    token_ver = get_token_version_from_payload(payload)
+    if token_ver is None:
+        token_ver = 1
+    if token_ver != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="会话已失效，请重新登录",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     return user

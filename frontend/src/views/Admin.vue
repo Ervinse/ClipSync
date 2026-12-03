@@ -4,7 +4,7 @@ import {
   ChartColumn, Users, UserCheck, Ticket, Folder, Settings, File, HardDrive,
   Plus, Copy, Trash2, Ban, CircleCheck, Pencil, ChevronLeft, ChevronRight, ChevronDown, Search,
   CircleAlert, Info, LoaderCircle, X, CalendarClock, KeyRound, ShieldCheck,
-  ShieldPlus, ShieldMinus, Eye, Download, Server,
+  ShieldPlus, ShieldMinus, Eye, Download, Server, LogOut,
 } from '@lucide/vue'
 import { useAdminStore, useUserStore, useFilesStore } from '../stores'
 import UserContentDialog from '../components/UserContentDialog.vue'
@@ -90,13 +90,24 @@ const STAT_CARDS = computed(() => [
   { label: '有效访问码', value: stats.value.active_access_codes || 0, icon: ShieldCheck },
 ])
 
-// 系统设置：后端 GET / PATCH 对 admin 及以上开放；数据库里保存的设置只有下面三项，其余配置在 .env
+// 系统设置：后端 GET / PATCH 对 admin 及以上开放；数据库里保存的设置只有下面五项，其余配置在 .env
 const settingsForm = ref({
   registration_enabled: true,
   show_github_link: true,
   default_quota_mb: 100,
+  session_timeout_enabled: true,
+  session_timeout_minutes: 120,
 })
 const isSavingSettings = ref(false)
+
+// 超时时长预设（分钟）
+const TIMEOUT_PRESETS = [
+  { label: '30 分钟', value: 30 },
+  { label: '1 小时', value: 60 },
+  { label: '2 小时', value: 120 },
+  { label: '4 小时', value: 240 },
+  { label: '8 小时', value: 480 },
+]
 
 const syncSettingsForm = () => {
   const s = adminStore.settings
@@ -105,6 +116,8 @@ const syncSettingsForm = () => {
     registration_enabled: s.registration_enabled,
     show_github_link: s.show_github_link,
     default_quota_mb: bytesToMB(s.default_quota_bytes),
+    session_timeout_enabled: s.session_timeout_enabled,
+    session_timeout_minutes: s.session_timeout_minutes,
   }
 }
 
@@ -121,12 +134,22 @@ const handleSaveSettings = async () => {
     toast.error('默认配额必须是非负整数（MB）')
     return
   }
+  const rawTimeout = settingsForm.value.session_timeout_minutes
+  const timeoutMinutes = Number(rawTimeout)
+  if (settingsForm.value.session_timeout_enabled) {
+    if (rawTimeout === '' || rawTimeout === null || !Number.isInteger(timeoutMinutes) || timeoutMinutes < 1 || timeoutMinutes > 20160) {
+      toast.error('超时时长必须是 1–20160 之间的整数（分钟）')
+      return
+    }
+  }
   try {
     isSavingSettings.value = true
     await adminStore.updateSettings({
       registration_enabled: settingsForm.value.registration_enabled,
       show_github_link: settingsForm.value.show_github_link,
       default_quota_bytes: mbToBytes(quotaMB),
+      session_timeout_enabled: settingsForm.value.session_timeout_enabled,
+      session_timeout_minutes: timeoutMinutes,
     })
     syncSettingsForm()
     // 侧栏的 GitHub 链接开关随 /auth/me 下发：重取一次，改完立刻在本页侧栏生效（失败不影响保存结果）
@@ -507,6 +530,8 @@ const canEditQuota = (user) => userStore.isSuperAdmin || user.role === 'user'
 const canToggleStatus = (user) => user.role === 'user' || (userStore.isSuperAdmin && user.role === 'admin')
 const canDeleteUser = (user) => userStore.isSuperAdmin && user.role !== 'superadmin'
 const canChangeRole = (user) => userStore.isSuperAdmin && user.role !== 'superadmin'
+// 踢出（强制下线）：与禁用相同的权限范围，但不改账号状态，只使现有 token 失效
+const canKick = (user) => user.id !== userStore.userInfo?.id && canToggleStatus(user)
 // 查看他人文本内容：仅超管，自己的内容在各自页面看
 const canViewContent = (user) => userStore.isSuperAdmin && user.id !== userStore.userInfo?.id
 
@@ -529,6 +554,29 @@ const handleToggleUserStatus = async (user) => {
 
   try {
     await adminStore.updateUserStatus(user.id, !user.is_active)
+  } catch (error) {
+    toast.error('操作失败：' + error.message)
+  }
+}
+
+// 踢出用户：使现有 token 失效并断开连接，账号本身不受影响
+const handleKickUser = async (user) => {
+  if (!canKick(user)) {
+    toast.error('没有权限执行此操作')
+    return
+  }
+
+  const ok = await confirmDialog({
+    title: `踢出用户「${user.username}」？`,
+    message: '该用户当前的所有登录会话会立即失效，已打开的页面会断开。账号不会被禁用，重新登录即可恢复。',
+    confirmText: '踢出',
+    danger: true,
+  })
+  if (!ok) return
+
+  try {
+    await adminStore.kickUser(user.id)
+    toast.success(`已踢出「${user.username}」`)
   } catch (error) {
     toast.error('操作失败：' + error.message)
   }
@@ -836,6 +884,15 @@ const handleEditDeployNote = async (record) => {
                   >
                     <ShieldPlus v-if="user.role === 'user'" />
                     <ShieldMinus v-else />
+                  </button>
+                  <button
+                    v-if="canKick(user)"
+                    class="btn-icon"
+                    title="踢出"
+                    aria-label="踢出"
+                    @click="handleKickUser(user)"
+                  >
+                    <LogOut />
                   </button>
                   <button
                     v-if="canToggleStatus(user)"
@@ -1195,6 +1252,52 @@ const handleEditDeployNote = async (record) => {
             />
             <span class="input-suffix">MB</span>
           </span>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-text">
+            <span class="setting-title">会话超时自动退出</span>
+            <span class="setting-desc">开启后，长时间不操作会自动退出登录；正在操作的用户在到期前自动续期，不会被频繁打断</span>
+          </div>
+          <label class="switch">
+            <input
+              v-model="settingsForm.session_timeout_enabled"
+              type="checkbox"
+              aria-label="会话超时自动退出"
+            />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+
+        <div class="setting-row" v-if="settingsForm.session_timeout_enabled">
+          <div class="setting-text">
+            <label class="setting-title" for="session-timeout">超时时长</label>
+            <span class="setting-desc">从最后一次操作开始计时的空闲时长；已登录用户在下一次操作或刷新页面后按新时长生效</span>
+          </div>
+          <span class="input-with-suffix quota-input">
+            <input
+              id="session-timeout"
+              v-model.number="settingsForm.session_timeout_minutes"
+              class="input"
+              type="number"
+              min="1"
+              max="20160"
+            />
+            <span class="input-suffix">分钟</span>
+          </span>
+        </div>
+
+        <div class="expiry-presets" v-if="settingsForm.session_timeout_enabled" role="group" aria-label="快捷设置超时时长">
+          <button
+            v-for="preset in TIMEOUT_PRESETS"
+            :key="preset.value"
+            type="button"
+            class="filter-chip preset-chip"
+            :class="{ active: Number(settingsForm.session_timeout_minutes) === preset.value }"
+            @click="settingsForm.session_timeout_minutes = preset.value"
+          >
+            {{ preset.label }}
+          </button>
         </div>
 
         <p class="settings-note">

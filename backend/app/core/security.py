@@ -44,6 +44,19 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return jwt.encode(to_encode, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 
 
+def get_token_version_from_payload(payload: Optional[dict]) -> Optional[int]:
+    """从 payload 取 token 版本号；缺少时返回 None（旧 token 兼容：None 视为版本 1）"""
+    if not payload:
+        return None
+    ver = payload.get("ver")
+    if ver is None:
+        return None
+    try:
+        return int(ver)
+    except (TypeError, ValueError):
+        return None
+
+
 def decode_access_token(token: str) -> Optional[dict]:
     """解析 JWT token，返回 payload 或 None（缺少 exp 的 token 一律视为无效）"""
     try:

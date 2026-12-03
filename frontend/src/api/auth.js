@@ -16,4 +16,9 @@ export default {
   me() {
     return request.get('/auth/me')
   },
+
+  // 刷新 token（在快到期前调用，延续会话）
+  refresh() {
+    return request.post('/auth/refresh')
+  },
 }
