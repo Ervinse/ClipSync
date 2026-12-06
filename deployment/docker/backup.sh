@@ -18,7 +18,7 @@ FILES_KEEP_DAYS="${FILES_KEEP_DAYS:-7}"
 log() { echo "[$(date '+%F %T')] $*"; }
 fail() { log "错误: $*" >&2; exit 1; }
 
-# 备份里有明文的剪贴板内容和用户文件：目录和文件只允许 root 读写
+# 备份里有明文的云剪切板与文本内容和用户文件：目录和文件只允许 root 读写
 umask 077
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"

@@ -530,7 +530,7 @@ const canEditQuota = (user) => userStore.isSuperAdmin || user.role === 'user'
 const canToggleStatus = (user) => user.role === 'user' || (userStore.isSuperAdmin && user.role === 'admin')
 const canDeleteUser = (user) => userStore.isSuperAdmin && user.role !== 'superadmin'
 const canChangeRole = (user) => userStore.isSuperAdmin && user.role !== 'superadmin'
-// 踢出（强制下线）：与禁用相同的权限范围，但不改账号状态，只使现有 token 失效
+// 踢出：与禁用相同的权限范围（不含自己），但不改账号状态，只使现有登录 token 失效
 const canKick = (user) => user.id !== userStore.userInfo?.id && canToggleStatus(user)
 // 查看他人文本内容：仅超管，自己的内容在各自页面看
 const canViewContent = (user) => userStore.isSuperAdmin && user.id !== userStore.userInfo?.id
