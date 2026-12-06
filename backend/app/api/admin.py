@@ -220,22 +220,6 @@ async def list_users(
     return AdminUserListResponse(items=items, total=total)
 
 
-@router.get("/users/{user_id}", response_model=AdminUserDetail)
-async def get_user_detail(
-    user_id: int,
-    current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.SUPERADMIN)),
-    db: AsyncSession = Depends(get_db),
-):
-    """
-    获取用户详情
-
-    权限：admin + superadmin
-    安全红线：仅返回元数据，不返回文本内容
-    """
-    user = await _get_user_or_404(db, user_id)
-    return await _build_user_detail(db, user)
-
-
 def _ensure_admin_targets_plain_user(current_user: User, target: User) -> None:
     """安全红线：admin 只能管理普通用户，不能动其他 admin 和 superadmin（也包括自己）"""
     if current_user.role == UserRole.ADMIN and target.role != UserRole.USER:

@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CircleAlert, CircleCheck, LoaderCircle } from '@lucide/vue'
 import { useUserStore } from '../stores'
@@ -22,6 +22,9 @@ const form = ref({
 const loading = ref(false)
 const error = ref('')
 const success = ref(false)
+// 注册成功后 2 秒跳到登录页；这期间离开注册页就取消，免得被拉回登录页
+let redirectTimer = null
+onBeforeUnmount(() => clearTimeout(redirectTimer))
 
 const handleRegister = async () => {
   // 复制粘贴时容易带上首尾空格：用户名和邀请码先去掉（密码不处理，空格可能是密码的一部分）
@@ -65,7 +68,7 @@ const handleRegister = async () => {
     })
 
     success.value = true
-    setTimeout(() => {
+    redirectTimer = setTimeout(() => {
       router.push('/login')
     }, 2000)
   } catch (err) {

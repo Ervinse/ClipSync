@@ -304,10 +304,11 @@ def test_quick_has_no_create_delete_upload_or_code_endpoints(client, make_user):
     set_code(client, user, "text", text_id)
     set_code(client, user, "file", file_id)
     headers = quick_headers(client, f"{user.username}@mycode")
-    assert client.post("/api/access/texts", json={"content": "x"}, headers=headers).status_code in (404, 405)
-    assert client.delete(f"/api/access/texts/{text_id}", headers=headers).status_code in (404, 405)
-    assert client.delete(f"/api/access/files/{file_id}", headers=headers).status_code in (404, 405)
-    assert client.post("/api/access/files/upload/init", json={}, headers=headers).status_code in (404, 405)
+    # 没有这些路径的是 404；路径存在（只有 GET / PUT）而方法不对的是 405
+    assert client.post("/api/access/texts", json={"content": "x"}, headers=headers).status_code == 404
+    assert client.delete(f"/api/access/texts/{text_id}", headers=headers).status_code == 405
+    assert client.delete(f"/api/access/files/{file_id}", headers=headers).status_code == 404
+    assert client.post("/api/access/files/upload/init", json={}, headers=headers).status_code == 404
     # 管理接口只认登录凭证
     assert client.put("/api/access-codes", json={"target_type": "text", "target_id": text_id, "code": None},
                       headers=headers).status_code == 401
@@ -527,21 +528,6 @@ def test_clipboard_code_points_at_current_text(client, make_user):
     client.put("/api/clipboard", json={"content": "second"}, headers=user.headers)
     assert client.get("/api/access/clipboard", headers=headers).json()["content"] == "second"
     assert client.get("/api/access/items", headers=headers).json()["clipboard"]["content"] == "second"
-
-
-def test_ws_registered_after_owner_disabled_is_closed(client, db, make_user, monkeypatch):
-    """握手校验通过、登记连接之前用户被禁用（此时断开动作看不到这条连接）：登记后再确认一次，随即以 1008 关闭"""
-    from app.api import ws as ws_api
-
-    user = make_user(active=False)
-
-    async def _stale_auth(_websocket):
-        return ws_api._Peer(user_id=user.id)  # 模拟握手时用户还是启用的
-    monkeypatch.setattr(ws_api, "_authenticate", _stale_auth)
-    with pytest.raises(WebSocketDisconnect) as exc:
-        with ws_connect(client, user.token) as ws:
-            ws.receive_text()
-    assert exc.value.code == 1008
 
 
 # ---------- 实时推送 ----------

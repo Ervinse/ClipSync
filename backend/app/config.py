@@ -2,7 +2,7 @@
 from urllib.parse import quote_plus
 
 from pydantic import field_validator
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 示例 / 占位密钥中常见的片段，命中即视为未替换
 _PLACEHOLDER_MARKERS = ("change_this", "changeme", "change-me", "your_", "secret_key_here", "example")
@@ -98,8 +98,7 @@ class Settings(BaseSettings):
         origins = [origin.strip() for origin in self.CORS_ORIGINS.split(",")]
         return [origin for origin in origins if origin and origin != "*"]
 
-    class Config:
-        env_file = ".env"
+    model_config = SettingsConfigDict(env_file=".env")
 
 
 settings = Settings()
