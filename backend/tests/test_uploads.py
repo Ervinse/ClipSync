@@ -257,6 +257,46 @@ def test_chunk_is_404_when_temp_dir_vanishes_after_write(client, make_user, monk
     assert post_chunk(client, user, upload_id, 0, b"x" * 100).status_code == 404
 
 
+def test_complete_is_404_when_chunks_vanish_during_merge(client, make_user, db, monkeypatch):
+    # 合并途中分片目录被定时清理或取消删掉：返回 404（不是 500），不入库、不留合并到一半的文件
+    user = make_user()
+    upload_id = start_upload(client, user, 100, chunk_size=50)["upload_id"]
+    for index in range(2):
+        assert post_chunk(client, user, upload_id, index, b"x" * 50).status_code == 200
+    real_merge = files_api._merge_chunks
+
+    def merge_after_cleanup(temp_dir, *args, **kwargs):
+        shutil.rmtree(temp_dir)
+        return real_merge(temp_dir, *args, **kwargs)
+
+    monkeypatch.setattr(files_api, "_merge_chunks", merge_after_cleanup)
+    resp = client.post("/api/files/upload/complete", json={"upload_id": upload_id}, headers=user.headers)
+    assert resp.status_code == 404, resp.text
+    assert client.get("/api/files", headers=user.headers).json()["total"] == 0
+    assert db(_count_sessions) == 0
+    user_dir = STORAGE_ROOT / str(user.id)
+    assert not user_dir.exists() or list(user_dir.iterdir()) == []
+
+
+def test_chunk_write_does_not_hold_db_connection(client, make_user, monkeypatch):
+    # 写分片期间不占着数据库连接：大量并发上传时连接池不会被写盘耗尽
+    from app.database import engine
+
+    user = make_user()
+    upload_id = start_upload(client, user, 100)["upload_id"]
+    orig = files_api._save_chunk
+    seen = {}
+
+    def wrapper(src, partial_path, limit):
+        seen["checked_out"] = engine.sync_engine.pool.checkedout()
+        return orig(src, partial_path, limit)
+
+    monkeypatch.setattr(files_api, "_save_chunk", wrapper)
+    resp = post_chunk(client, user, upload_id, 0, b"x" * 100)
+    assert resp.status_code == 200 and resp.json()["received_chunks"] == 1
+    assert seen["checked_out"] == 0
+
+
 def test_save_chunk_removes_partial_file_on_io_error(tmp_path):
     class _Source:
         calls = 0

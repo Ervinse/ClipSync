@@ -215,7 +215,7 @@ ClipSync 是一个 B/S 架构的 Web 应用。用户在任意设备的浏览器�
 |------|------|------|
 | id | BIGINT PK | |
 | user_id | BIGINT FK→users | 归属用户，查询按此过滤 |
-| original_name | VARCHAR(255) | 原始文件名（入库前去掉控制字符、路径分隔符，以及方向控制符、零宽字符等不可见的格式字符；emoji 与波斯语等文字用的零宽连接符 / 非连接符保留） |
+| original_name | VARCHAR(255) | 原始文件名（入库前去掉控制字符、路径分隔符，以及方向控制符、零宽字符、Hangul 填充符等不可见字符；emoji 与波斯语等文字用的零宽连接符 / 非连接符保留） |
 | stored_name | VARCHAR(255) | 磁盘存储名（UUID，防冲突/穿越；存储层强制校验为 UUID） |
 | size | BIGINT | 字节数 |
 | mime_type | VARCHAR(128) | MIME 类型 |
@@ -298,7 +298,7 @@ ClipSync 是一个 B/S 架构的 Web 应用。用户在任意设备的浏览器�
 | 方法 | 路径 | 权限 | 说明 |
 |------|------|------|------|
 | GET | /api/clipboard | 登录 | 获取自己的当前文本（含 `version`、`access_code`、`access_expires_at`） |
-| PUT | /api/clipboard | 登录 | 更新当前文本 `{content, base_version?}`（upsert），旧内容入历史，广播；`base_version` 与当前版本不一致返回 409，省略则直接覆盖；内容与当前相同时原样返回，不加版本号、不归档、不广播 |
+| PUT | /api/clipboard | 登录 | 更新当前文本 `{content, base_version?}`（upsert），旧内容入历史，广播；`base_version` 与当前版本不一致返回 409，省略则直接覆盖；内容与当前相同时（含从没保存过时保存空内容）原样返回，不加版本号、不归档、不广播 |
 | GET | /api/clipboard/history | 登录 | 列出自己的全部文本历史版本（不分页，最多 `HISTORY_KEEP` 条）；不超过 64KB 的条目带全文 `content`，更长的 `content` 为 null、只给开头 `preview`，`size` 为 UTF-8 字节数 |
 | GET | /api/clipboard/history/{id} | 归属 | 读取某条历史的全文（他人的与不存在的统一 404） |
 | POST | /api/clipboard/history/{id}/restore | 归属 | 把某历史版本恢复为当前文本：该条历史随之删除，当前内容非空且与之不同时另存为一条新历史；广播。读出内容后这条历史被另一台设备删除或恢复掉时返回 404，不写入当前文本 |
@@ -332,7 +332,7 @@ ClipSync 是一个 B/S 架构的 Web 应用。用户在任意设备的浏览器�
 
 | 方法 | 路径 | 权限 | 说明 |
 |------|------|------|------|
-| PUT | /api/access-codes | 登录 | 设置 / 修改 / 清除访问码 `{target_type: clipboard 或 text 或 file, target_id?, code（null 为清除）, expires_at?}`；text、file 必须带 `target_id`（否则 400），且只能是自己的（否则 404）；访问码格式不对 422；`expires_at` 必须晚于当前时间且不超过 8760 小时后（服务端多留 1 分钟余量，容忍前后端时钟误差）；广播 `access_codes_changed`，并通知凭旧码、新码进入的快速访问页 |
+| PUT | /api/access-codes | 登录 | 设置 / 修改 / 清除访问码 `{target_type: clipboard 或 text 或 file, target_id?, code（null 为清除）, expires_at?}`；text、file 必须带 `target_id`（否则 400），且只能是自己的（否则 404；设置途中被另一台设备删除同样 404、不广播）；访问码格式不对 422；`expires_at` 必须晚于当前时间且不超过 8760 小时后（服务端多留 1 分钟余量，容忍前后端时钟误差）；广播 `access_codes_changed`，并通知凭旧码、新码进入的快速访问页 |
 | GET | /api/access-codes | 登录 | 按访问码分组的总览 `{username, groups: [{code, items}], total}`，每项含类型、id、名称（文本标题或开头 / 文件名）、过期时间 |
 | POST | /api/access/login | **公开** | `{full_code: "用户名@访问码"}` 换取快速访问凭证 `{access_token, token_type, owner_username, code, expires_in}`（2 小时）；格式不对 400；用户名不存在、码不对、已过期、属主被禁用统一 404；锁定中 429 |
 | GET | /api/access/items | 快速访问 | 该访问码下的全部内容 `{owner_username, code, clipboard, texts, files}`；长文本只给开头 |
@@ -534,10 +534,11 @@ const ws = new WebSocket(`${proto}//${location.host}/ws`, ['clipsync.v1', `beare
 2. chunk×N  → POST /api/files/upload/chunk  multipart {upload_id, chunk_index, chunk_data}
               校验归属、会话未过期（先于分片编号检查）、chunk_index < total_chunks
               每片大小必须等于期望值：非最后一片 = chunk_size，最后一片 = 剩余字节；超出 413，不足 400
+              校验完先提交结束事务（写盘期间不占着数据库连接）
               线程池中写 tmp/{upload_id}/{index}.<随机>.part，完成后原子替换为 {index}
               失败可重传该片（断点续传）；同一片并发重传不会互相截断
 3. complete → POST /api/files/upload/complete  JSON {upload_id}
-              同一 upload_id 并发 complete 返回 409；会话过期返回 404；合并期间上传被取消或被清理（会话行已不在）时放弃本次合并、删除合并结果并返回 404
+              同一 upload_id 并发 complete 返回 409；会话过期返回 404；合并期间上传被取消或被清理（会话行或分片已不在）时放弃本次合并、删除合并结果并返回 404
               校验分片 0..N-1 齐全 → 先提交结束事务（合并耗时长，期间不占着数据库连接）
               → 线程池中按序流式合并到 storage/{user_id}/{uuid}
               实际大小必须等于 total_size → 按实际大小再校验配额

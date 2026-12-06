@@ -56,6 +56,19 @@ def test_saving_unchanged_clipboard_keeps_version_and_does_not_broadcast(client,
     assert [h["content"] for h in history] == ["same"]
 
 
+def test_saving_empty_before_any_content_is_unchanged(client, make_user):
+    """从没保存过时保存空内容：按「没变」处理，版本仍为 0，持有 version 0 的其他设备保存不会被误报冲突"""
+    user = make_user()
+    with ws_connect(client, user.token) as ws:
+        resp = client.put("/api/clipboard", json={"content": "", "base_version": 0}, headers=user.headers)
+        assert resp.status_code == 200 and resp.json()["version"] == 0 and resp.json()["content"] == ""
+        ws.send_text('{"type":"ping"}')
+        assert ws.receive_json() == {"type": "pong"}  # 没有 clipboard_updated 推送
+    other = client.put("/api/clipboard", json={"content": "x", "base_version": 0}, headers=user.headers)
+    assert other.status_code == 200 and other.json()["version"] == 1
+    assert client.get("/api/clipboard/history", headers=user.headers).json()["items"] == []
+
+
 def test_unchanged_clipboard_save_still_checks_version(client, make_user):
     user = make_user()
     client.put("/api/clipboard", json={"content": "a"}, headers=user.headers)

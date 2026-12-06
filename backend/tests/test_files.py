@@ -87,6 +87,15 @@ def test_sanitize_filename_keeps_legitimate_characters():
     assert "/" not in sanitize_filename("../../evil.txt") and "\\" not in sanitize_filename("..\\evil.txt")
 
 
+def test_sanitize_filename_strips_c1_controls_and_hangul_fillers():
+    """C1 控制字符替换成下划线；Hangul 填充符显示为空白、能让两个文件名看起来一样，删除"""
+    from app.core.http_utils import sanitize_filename
+    assert sanitize_filename("a\x80b\x9bc.txt") == "a_b_c.txt"
+    fillers = "".join(chr(c) for c in (0x115F, 0x1160, 0x3164, 0xFFA0))
+    assert sanitize_filename(f"re{fillers}port.pdf") == "report.pdf"
+    assert sanitize_filename(fillers) == "file"
+
+
 # ---------- 下载时磁盘文件丢失 ----------
 
 def test_owner_download_missing_file_returns_404(client, make_user):

@@ -75,6 +75,29 @@ def test_cleanup_clears_expired_codes_but_keeps_content(client, db, make_user):
     assert client.get("/api/files", headers=user.headers).json()["items"][0]["access_code"] == "live"
 
 
+def test_orphan_scan_skips_temp_dir_removed_during_scan(client, monkeypatch):
+    # 脚本在后端容器里跑，扫描期间上传的取消 / 完成可能正好删掉某个临时目录：跳过它，接着扫描用户目录
+    vanishing = STORAGE_ROOT / "tmp" / str(uuid.uuid4())
+    vanishing.mkdir(parents=True)
+    gone_dir = STORAGE_ROOT / "999999"
+    gone_dir.mkdir(parents=True)
+
+    real_check = cleanup_expired.get_upload_temp_dir
+
+    def check_then_cancel(upload_id):
+        path = real_check(upload_id)
+        if upload_id == vanishing.name:
+            vanishing.rmdir()  # 名字校验之后、读修改时间之前，上传被取消
+        return path
+
+    monkeypatch.setattr(cleanup_expired, "get_upload_temp_dir", check_then_cancel)
+    cutoff = utcnow() - timedelta(hours=settings.UPLOAD_SESSION_TTL_HOURS)
+    client.portal.call(cleanup_expired.scan_orphans, cutoff)
+
+    assert not vanishing.exists()
+    assert not gone_dir.exists()  # 后面的用户目录扫描照常进行
+
+
 def test_orphan_scan_keeps_user_registered_during_scan(client, monkeypatch):
     # 孤儿扫描开头取一份用户名单，清理临时目录期间新注册并上传的用户不在名单里：
     # 删用户目录前必须再确认一次，不能把他的文件当孤儿删掉
