@@ -100,6 +100,15 @@ services:
     # WebSocket 单帧最大 4096 字节（客户端只发心跳，超大的帧在服务端缓冲之前就被拒绝）。
     # 用数组写法：YAML 折叠写法（>）的引号与换行处理容易出错，可能让代理头参数不生效
     command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips 172.28.0.0/16 --ws-max-size 4096"]
+    healthcheck:
+      # 访问根路径 /（不查数据库、不限流）。镜像里没有 curl，用 Python 自带的 urllib；非 2xx 或超时即判失败。
+      # 启动时先执行数据库迁移再启动 uvicorn：前 120 秒（start_period）内的失败不计数，之后连续 4 次失败判为 unhealthy。
+      # 状态只用于 docker compose ps、health_check.sh 和 frontend 的启动等待：Docker 不会因 unhealthy 自动重启容器
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 4
+      start_period: 120s
 
   # 前端服务（Nginx：静态页面 + 反代 /api、/ws）
   frontend:
@@ -114,8 +123,10 @@ services:
     # 把临时目录交给 worker 用户（CHOWN）、worker 降权运行（SETUID、SETGID）
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE]
+    # 等 backend 健康检查通过再启动：迁移失败或后端起不来时，docker compose up -d 直接报错，而不是网站打开后接口全部 502
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "${HTTP_PORT:-80}:80"
     volumes:

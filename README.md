@@ -731,7 +731,7 @@ CodeProject/
 | 服务 | 镜像 | 说明 |
 |------|------|------|
 | db | `mysql:8.4.x`（版本号固定在 compose 中） | 数据卷 `clipsync_mysql_data`；端口只绑定宿主机 `127.0.0.1`（宿主机端口 `DB_HOST_PORT`，默认 3306），供宿主机与 SSH 隧道查询 |
-| backend | `clipsync-backend`（`Dockerfile.backend`） | 启动时先 `alembic upgrade head`，再以**单 worker** 运行 uvicorn（WebSocket 单帧上限 4096 字节）；非 root 用户、去掉全部 capability；数据卷 `clipsync_storage_data` → `/app/storage`；不对宿主机暴露端口 |
+| backend | `clipsync-backend`（`Dockerfile.backend`） | 启动时先 `alembic upgrade head`，再以**单 worker** 运行 uvicorn（WebSocket 单帧上限 4096 字节）；非 root 用户、去掉全部 capability；数据卷 `clipsync_storage_data` → `/app/storage`；不对宿主机暴露端口；健康检查每 15 秒访问 `GET /`（启动后 120 秒内的失败不计），frontend 等它通过后才启动 |
 | frontend | `clipsync-frontend`（`Dockerfile.frontend`） | Nginx 托管 Vue 构建产物，反代 `/api`、`/ws` 到 backend；宿主机端口 `HTTP_PORT`（默认 80），HTTPS 时另映射 443；去掉全部 Linux capability，只保留 Nginx 启动需要的 `CHOWN`、`SETUID`、`SETGID`、`NET_BIND_SERVICE` |
 
 - **必须单 worker**：WebSocket 连接表与限流计数都在进程内存中，多进程会导致实时同步与限流失效。

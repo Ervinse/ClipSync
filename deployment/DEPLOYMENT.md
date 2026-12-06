@@ -257,10 +257,10 @@ vi .env          # 至少修改 CORS_ORIGINS
 
 ```bash
 docker compose up -d          # 方式 B 已在构建时启动，可跳过
-docker compose ps             # db 为 healthy，backend、frontend 为 Up
+docker compose ps             # db、backend 为 healthy，frontend 为 Up
 ```
 
-全新数据卷首次启动时，MySQL 需要几十秒初始化，backend 会等 db 的健康检查通过后才启动。
+全新数据卷首次启动时，MySQL 需要几十秒初始化，backend 会等 db 的健康检查通过后才启动；frontend 再等 backend 的健康检查（执行完数据库迁移、接口能响应）通过后启动，所以 `up -d` 可能要等一两分钟。backend 起不来时 `up -d` 会报错 `dependency failed to start`，按第 15 节查看 backend 日志。
 
 ### 6.4 创建超级管理员
 
@@ -416,6 +416,7 @@ docker compose up -d backend
 | `clipsync_files_<时间>.tar.gz` | 上传的文件（不含未完成的上传分片） | 7 天 |
 
 - 两者要一起恢复：数据库里记录了文件，文件备份里是文件内容。
+- 两者不是同一时刻的快照：先导出数据库，再打包文件，中间相差的时间取决于文件多少。这段时间里新上传的文件，恢复后在磁盘上但页面上不显示；被删除的文件，恢复后页面上还在，下载时提示文件已丢失，删掉这条记录即可。cron 安排在夜里执行，一般遇不到。
 - 导出失败或内容不完整时，脚本只删除失败的那一份、以非零退出码结束，不会留下看似正常的空备份。数据库备份成功而文件备份失败时，这次的数据库备份会保留，但没有同一时间戳的文件备份，恢复时要选两者都存在的一组。
 - 备份目录和文件只允许 root 读写：数据库备份里有明文的剪贴板文本。
 - 可以用环境变量 `BACKUP_DIR`、`DB_KEEP_DAYS`、`FILES_KEEP_DAYS` 调整目录和保留天数，例如 `DB_KEEP_DAYS=60 bash backup.sh`。改 cron 里的调用时同样适用。
@@ -559,6 +560,7 @@ docker image prune                        # 删除没有标签的旧镜像层（
 | backend 反复重启，日志提示 `JWT_SECRET 过弱` | `JWT_SECRET` 少于 32 位、字符过于单一（如整串同一个字符）或含示例占位文字，用 `openssl rand -hex 32` 重新生成 |
 | backend 日志 `Access denied for user` | `.env` 的数据库密码与数据库里实际的账号不一致，常见于数据卷已存在后又修改了密码（第 6.2 节） |
 | db 一直不是 healthy | `docker compose logs db`。磁盘满、数据目录损坏、内存不足都会导致 MySQL 启动失败 |
+| `up -d` 报 `dependency failed to start`，提到 clipsync-backend；或 `docker compose ps` 里 backend 为 unhealthy | backend 没能在启动后 2 分钟内响应，或运行中连续约 1 分钟无响应。`docker compose logs --tail 100 backend` 查看原因：数据库迁移失败、连不上数据库、配置项不合法时 backend 会退出并反复重启，日志里有具体错误。Docker 不会自动重启 unhealthy 的容器：排除原因后 `docker compose up -d`；只是卡住时 `docker compose restart backend` |
 | 容器启动即退出，日志 `exec format error` | 服务器不是 x86_64 |
 | 页面能打开，但登录或操作时报错 | `docker compose logs backend` 查看具体错误 |
 | 页面打不开 | 依次检查：`docker compose ps` 中 frontend 是否为 Up；本机 `curl -I http://127.0.0.1:<HTTP_PORT>/` 是否 200（启用 HTTPS 后应为 301）；云安全组是否放行了端口 |
