@@ -1,17 +1,18 @@
-"""系统设置读取：数据库 settings 表优先；新用户默认配额没配置时回落 .env 的 DEFAULT_QUOTA_BYTES，
-开放注册与显示 GitHub 链接两个开关没配置时视为开启"""
+"""系统设置读取：数据库 settings 表优先，没配置或是脏值时回落默认值
+- 新用户默认配额：回落 .env 的 DEFAULT_QUOTA_BYTES
+- 开放注册、显示 GitHub 链接：没配置时视为开启
+- 会话超时开关：只有 "false" 才算关闭，没配置或其他值都按启用（异常值落在更严格的一边）
+- 会话超时时长：没配置、不是整数或超出范围时为 120 分钟"""
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
 from ..models import Setting
-from ..schemas.admin import MAX_QUOTA_BYTES
+from ..schemas.admin import MAX_QUOTA_BYTES, SESSION_TIMEOUT_MINUTES_MIN, SESSION_TIMEOUT_MINUTES_MAX
 
 # 会话超时：未配置时的默认值
 SESSION_TIMEOUT_ENABLED_DEFAULT = True
 SESSION_TIMEOUT_MINUTES_DEFAULT = 120
-SESSION_TIMEOUT_MINUTES_MIN = 1
-SESSION_TIMEOUT_MINUTES_MAX = 20160  # 14 天上限
 
 
 async def _get_value(db: AsyncSession, key: str) -> str | None:
@@ -47,11 +48,11 @@ async def get_default_quota_bytes(db: AsyncSession) -> int:
 
 
 async def get_session_timeout_enabled(db: AsyncSession) -> bool:
-    """会话超时开关（未配置时默认启用）"""
+    """会话超时开关：只有 "false"（不分大小写）才算关闭；未配置或其他值都按启用"""
     value = await _get_value(db, "session_timeout_enabled")
     if value is None:
         return SESSION_TIMEOUT_ENABLED_DEFAULT
-    return value.lower() == "true"
+    return value.lower() != "false"
 
 
 async def get_session_timeout_minutes(db: AsyncSession) -> int:

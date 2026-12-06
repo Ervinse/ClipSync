@@ -75,6 +75,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+# 分页偏移上限：超出 MySQL OFFSET 能接受的范围时 SQL 会报错；正常数据量远到不了这里
+MAX_LIST_SKIP = 1_000_000
+
 
 # ========== 统计数据 ==========
 
@@ -176,7 +179,7 @@ async def _build_user_detail(db: AsyncSession, user: User) -> AdminUserDetail:
 
 @router.get("/users", response_model=AdminUserListResponse)
 async def list_users(
-    skip: int = Query(0, ge=0),
+    skip: int = Query(0, ge=0, le=MAX_LIST_SKIP),
     limit: int = Query(50, ge=1, le=100),
     current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.SUPERADMIN)),
     db: AsyncSession = Depends(get_db),
@@ -276,7 +279,7 @@ async def update_user_status(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    修改用户状态（启用/禁用）
+    修改用户状态（启用/禁用）。禁用时递增 token_version 并断开其实时连接，重新启用后须重新登录。
 
     权限：admin（只能操作普通用户）+ superadmin（不能操作其他 superadmin）
     """
@@ -297,6 +300,11 @@ async def update_user_status(
     _ensure_admin_targets_plain_user(current_user, user)
 
     user.is_active = data.is_active
+    if not data.is_active:
+        # 禁用同时递增 token_version：重新启用后，禁用前签发的 token 也不能再用，必须重新登录
+        await db.execute(
+            sql_update(User).where(User.id == user.id).values(token_version=User.token_version + 1)
+        )
     await db.commit()
 
     # 安全红线：禁用后立即断开其实时连接（HTTP 接口由 get_current_user 每次回库拦截）
@@ -314,7 +322,7 @@ async def kick_user(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    强制踢出用户：递增 token_version，该用户所有现存 token 下次请求时立即 401。
+    踢出用户：递增 token_version，该用户所有现存登录 token 下次请求时立即 401（快速访问凭证不受影响）。
     同时断开其 WebSocket 连接。
 
     权限：admin（只能踢普通用户）+ superadmin（不能踢其他 superadmin）
@@ -334,7 +342,10 @@ async def kick_user(
         )
     _ensure_admin_targets_plain_user(current_user, user)
 
-    user.token_version = (user.token_version or 1) + 1
+    # 在 SQL 里原子递增：并发踢人时每次都生效，不会两次都写成同一个值
+    await db.execute(
+        sql_update(User).where(User.id == user.id).values(token_version=User.token_version + 1)
+    )
     await db.commit()
 
     # 断开实时连接（token_version 失效后 WS 重连握手也会被拦截）
@@ -439,7 +450,10 @@ async def delete_user(
     await db.execute(sql_delete(User).where(User.id == user_id))
     await db.commit()
 
-    # 3. 删除磁盘文件与临时目录（rmtree 可能涉及大量文件，放入线程池避免阻塞事件循环）
+    # 3. 立即断开该用户所有实时连接（与禁用、踢人一致，不等磁盘清理）
+    await manager.disconnect_user(user_id)
+
+    # 4. 删除磁盘文件与临时目录（rmtree 可能涉及大量文件，放入线程池避免阻塞事件循环）
     #    记录已删除：磁盘清理失败只记日志，残留目录由 scripts/cleanup_expired.py 的孤儿扫描兜底
     try:
         await run_in_threadpool(delete_user_storage, user_id)
@@ -450,9 +464,6 @@ async def delete_user(
             await run_in_threadpool(cleanup_upload_temp, upload_id)
         except OSError:
             logger.exception("清理上传临时目录失败 upload_id=%s", upload_id)
-
-    # 4. 断开该用户所有实时连接
-    await manager.disconnect_user(user_id)
 
     return None
 
@@ -860,7 +871,7 @@ async def update_deployment_note(
 
 @router.get("/files", response_model=AdminFileListResponse)
 async def list_all_files(
-    skip: int = Query(0, ge=0),
+    skip: int = Query(0, ge=0, le=MAX_LIST_SKIP),
     limit: int = Query(50, ge=1, le=100),
     current_user: User = Depends(require_role(UserRole.ADMIN, UserRole.SUPERADMIN)),
     db: AsyncSession = Depends(get_db),

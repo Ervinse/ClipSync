@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from slowapi.errors import RateLimitExceeded
 
 from .config import settings
@@ -74,10 +74,8 @@ app.add_middleware(
 )
 
 
-@app.middleware("http")
-async def security_headers(request: Request, call_next):
+def _add_security_headers(request: Request, response: Response) -> Response:
     """统一安全响应头；HSTS 仅在 .env 开启时下发（HTTP 部署时不能发）"""
-    response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -87,6 +85,21 @@ async def security_headers(request: Request, call_next):
     if settings.HSTS_ENABLED:
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    return _add_security_headers(request, await call_next(request))
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_handler(request: Request, exc: Exception):
+    """
+    未捕获的异常 → 500 + 中文 detail。这个处理器在最外层的 ServerErrorMiddleware 里执行，
+    不经过上面的 security_headers 中间件，安全头要在这里补上。异常随后由 Starlette 重新抛出，uvicorn 记录堆栈
+    """
+    response = JSONResponse(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, content={"detail": "服务器内部错误"})
+    return _add_security_headers(request, response)
 
 
 @app.get("/")
