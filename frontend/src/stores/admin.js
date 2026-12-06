@@ -7,6 +7,10 @@ import api from '../api'
 // 列表每页条数（后端上限 100）
 export const PAGE_SIZE = 50
 
+// 翻页请求序号：连点翻页时只采用最后一次请求的结果，晚返回的旧请求直接丢弃
+let usersSeq = 0
+let filesSeq = 0
+
 export const useAdminStore = defineStore('admin', {
   state: () => ({
     stats: null,
@@ -41,19 +45,23 @@ export const useAdminStore = defineStore('admin', {
      * 获取用户列表（分页）；不传 skip 时刷新当前页
      */
     async fetchUsers(skip = this.usersSkip) {
+      const seq = ++usersSeq
+      let data
       try {
         // 后端返回 { items, total }
-        const data = await api.admin.users.list(skip, PAGE_SIZE)
-        this.users = data?.items || []
-        this.usersTotal = data?.total || 0
-        this.usersSkip = skip
-        // 删除后当前页可能空了：退回上一页
-        if (this.users.length === 0 && skip > 0) {
-          await this.fetchUsers(Math.max(0, skip - PAGE_SIZE))
-        }
+        data = await api.admin.users.list(skip, PAGE_SIZE)
       } catch (error) {
+        if (seq !== usersSeq) return
         console.error('获取用户列表失败:', error)
         throw error
+      }
+      if (seq !== usersSeq) return
+      this.users = data?.items || []
+      this.usersTotal = data?.total || 0
+      this.usersSkip = skip
+      // 删除后当前页可能空了：退回上一页
+      if (this.users.length === 0 && skip > 0) {
+        await this.fetchUsers(Math.max(0, skip - PAGE_SIZE))
       }
     },
 
@@ -278,17 +286,21 @@ export const useAdminStore = defineStore('admin', {
      * 获取文件元数据列表（分页，仅元数据、无下载入口）；不传 skip 时刷新当前页
      */
     async fetchFiles(skip = this.filesSkip) {
+      const seq = ++filesSeq
+      let data
       try {
-        const data = await api.admin.files.list(skip, PAGE_SIZE)
-        this.files = data?.items || []
-        this.filesTotal = data?.total || 0
-        this.filesSkip = skip
-        if (this.files.length === 0 && skip > 0) {
-          await this.fetchFiles(Math.max(0, skip - PAGE_SIZE))
-        }
+        data = await api.admin.files.list(skip, PAGE_SIZE)
       } catch (error) {
+        if (seq !== filesSeq) return
         console.error('获取文件列表失败:', error)
         throw error
+      }
+      if (seq !== filesSeq) return
+      this.files = data?.items || []
+      this.filesTotal = data?.total || 0
+      this.filesSkip = skip
+      if (this.files.length === 0 && skip > 0) {
+        await this.fetchFiles(Math.max(0, skip - PAGE_SIZE))
       }
     },
   },

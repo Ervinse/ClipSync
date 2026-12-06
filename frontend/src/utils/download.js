@@ -1,7 +1,7 @@
 /**
  * 把下载得到的 Blob 交给浏览器保存（登录下载与快速访问下载共用）
  */
-export function saveBlob(blob, filename) {
+function saveBlob(blob, filename) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

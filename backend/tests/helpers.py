@@ -107,6 +107,14 @@ def add_invite(db, code, created_by, batch_id=None, note="", **kwargs):
     return db(_create)
 
 
+def register(client, username, invite_code, password="password123"):
+    """调用注册接口，返回响应（不断言状态码）；默认密码与 conftest 的 TEST_PASSWORD 相同"""
+    return client.post(
+        "/api/auth/register",
+        json={"username": username, "password": password, "invite_code": invite_code},
+    )
+
+
 def quick_login(client, full_code):
     """凭「用户名@访问码」换取快速访问凭证，返回响应（不断言状态码）"""
     return client.post("/api/access/login", json={"full_code": full_code})

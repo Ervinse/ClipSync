@@ -88,9 +88,6 @@ def test_user_list_file_stats(client, make_user):
     assert (users[owner.id]["used_bytes"], users[owner.id]["file_count"]) == (15, 2)
     assert (users[empty.id]["used_bytes"], users[empty.id]["file_count"]) == (0, 0)
 
-    detail = client.get(f"/api/admin/users/{owner.id}", headers=admin.headers).json()
-    assert (detail["used_bytes"], detail["file_count"]) == (15, 2)
-
 
 def test_admin_files_order_stable_within_same_second(client, make_user):
     admin, user = make_user(UserRole.ADMIN), make_user()

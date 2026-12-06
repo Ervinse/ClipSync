@@ -59,17 +59,15 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 from app.main import app  # noqa: E402
-from app.database import AsyncSessionLocal  # noqa: E402
+from app.database import AsyncSessionLocal, Base  # noqa: E402
 from app.models import User, UserRole  # noqa: E402
 from app.core.security import hash_password, create_access_token  # noqa: E402
 from app.core.timeutil import utcnow  # noqa: E402
 from app.rate_limit import limiter  # noqa: E402
 from app.core.quick_access import failures  # noqa: E402
 
-_TABLES = [
-    "texts", "upload_sessions", "files", "clipboard_history",
-    "clipboard", "invite_codes", "invite_batches", "settings", "deployments", "users",
-]
+# 每个测试前清空的表：取自模型定义，新增模型自动纳入（导入 app.models 后 metadata 里才有全部表）
+_TABLES = [t.name for t in reversed(Base.metadata.sorted_tables)]
 
 # 测试用户统一密码；预先算好哈希，避免每个用户都跑一次 bcrypt
 TEST_PASSWORD = "password123"

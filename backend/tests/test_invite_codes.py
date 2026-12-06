@@ -8,7 +8,7 @@ from app.core.invite_code import generate_invite_code, normalize_invite_code
 from app.core.timeutil import utcnow
 from app.models import UserRole
 
-from tests.helpers import add_invite, race_with_row_lock
+from tests.helpers import add_invite, race_with_row_lock, register
 
 
 def _codes(client, admin):
@@ -29,13 +29,6 @@ def _future(days=7):
 
 def _create(client, user, **body):
     return client.post("/api/admin/invite-batches", json=body, headers=user.headers)
-
-
-def _register(client, username, code):
-    return client.post(
-        "/api/auth/register",
-        json={"username": username, "password": "password123", "invite_code": code},
-    )
 
 
 def _add_invite(db, code, created_by, used=False, expires_at=None, batch_id=None):
@@ -140,21 +133,21 @@ def test_register_accepts_lowercase_without_dashes(client, make_user):
     admin = make_user(UserRole.ADMIN)
     code = _create(client, admin).json()["codes"][0]["code"]
     loose = code.replace("-", "").lower()
-    assert _register(client, "alice", f"  {loose} ").status_code == 201
+    assert register(client, "alice", f"  {loose} ").status_code == 201
     # 用过之后，换种写法也不能再用
-    assert _register(client, "bob", code).status_code == 400
+    assert register(client, "bob", code).status_code == 400
 
 
 def test_register_with_legacy_code_still_works(client, db, make_user):
     admin = make_user(UserRole.ADMIN)
     _add_invite(db, "aB3xK9mQ2pLs7Wd4", admin.id)
-    assert _register(client, "carol", "aB3xK9mQ2pLs7Wd4").status_code == 201
+    assert register(client, "carol", "aB3xK9mQ2pLs7Wd4").status_code == 201
 
 
 def test_used_code_shows_user_in_its_batch(client, make_user):
     admin = make_user(UserRole.ADMIN)
     codes = _create(client, admin, count=2, note="测试").json()["codes"]
-    assert _register(client, "erin", codes[0]["code"]).status_code == 201
+    assert register(client, "erin", codes[0]["code"]).status_code == 201
     listed = {c["code"]: c for c in _batches(client, admin)["items"][0]["codes"]}
     assert listed[codes[0]["code"]]["used_by_username"] == "erin"
     assert listed[codes[0]["code"]]["used_at"] is not None
@@ -196,9 +189,9 @@ def test_update_expiry_for_multiple_codes(client, db, make_user):
 def test_expired_unused_code_can_be_renewed_and_used(client, db, make_user):
     admin = make_user(UserRole.ADMIN)
     invite_id = _add_invite(db, "DDDD-DDDD-DDDD", admin.id, expires_at=utcnow() - timedelta(days=1))
-    assert _register(client, "dave", "DDDD-DDDD-DDDD").status_code == 400
+    assert register(client, "dave", "DDDD-DDDD-DDDD").status_code == 400
     assert _patch_expiry(client, admin, [invite_id], _future()).status_code == 200
-    assert _register(client, "dave", "DDDD-DDDD-DDDD").status_code == 201
+    assert register(client, "dave", "DDDD-DDDD-DDDD").status_code == 201
 
 
 def test_update_expiry_rejects_batch_containing_used_code(client, db, make_user):
@@ -265,7 +258,7 @@ def test_delete_batch_removes_only_unused_codes(client, db, make_user):
     batch = _batches(client, admin)["items"][0]
     assert batch["note"] == "混合"
     assert [c["id"] for c in batch["codes"]] == [used_id]
-    assert _register(client, "frank", "KKKK-KKKK-KKKK").status_code == 400
+    assert register(client, "frank", "KKKK-KKKK-KKKK").status_code == 400
 
     # 再删一次没有可删的码，批次仍保留
     assert _delete_batch(client, admin, batch_id).json() == {"deleted": 0, "batch_deleted": False}

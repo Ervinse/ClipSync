@@ -349,7 +349,6 @@ ClipSync 是一个 B/S 架构的 Web 应用。用户在任意设备的浏览器�
 |------|------|------|------|
 | GET | /api/admin/stats | admin+ | 系统统计（用户总数、活跃用户、文件总数、总存储、访问码总数、有效访问码数；访问码按「属主 + 访问码」去重计数，同一个码挂在多样内容上算一个；有效 = 至少有一样内容未过期且属主未被禁用，与快速访问的判定一致） |
 | GET | /api/admin/users | admin+ | 用户列表，分页 `skip`/`limit`（≤100），含配额、已用空间、文件数 |
-| GET | /api/admin/users/{id} | admin+ | 用户详情（元数据，含剪贴板更新时间，不含内容） |
 | PATCH | /api/admin/users/{id}/quota | admin+ | 修改配额 `{quota_bytes}`（0 到 1TB），给目标用户广播 `quota_updated`；admin 只能改普通用户的（其他返回 403） |
 | PATCH | /api/admin/users/{id}/status | admin+ | 启用/禁用 `{is_active}`；禁用时立即断开其 WebSocket；admin 只能操作普通用户（403）；不能操作自己（400）或其他 superadmin（403） |
 | POST | /api/admin/users/{id}/kick | admin+ | 强制踢出：目标用户 `token_version` +1，其所有现存 JWT 立即失效（下一个请求 401），同时断开其 WebSocket；账号不受影响，重新登录即可；admin 只能踢普通用户（403），不能踢自己（400）或其他 superadmin（403）；用户不存在 404；返回 204 |

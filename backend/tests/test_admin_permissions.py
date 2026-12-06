@@ -181,7 +181,6 @@ def test_unknown_user_is_404_for_admin_actions(client, make_user):
     admin = make_user(UserRole.ADMIN)
     assert client.patch("/api/admin/users/999999/quota", json={"quota_bytes": 1}, headers=admin.headers).status_code == 404
     assert client.patch("/api/admin/users/999999/status", json={"is_active": False}, headers=admin.headers).status_code == 404
-    assert client.get("/api/admin/users/999999", headers=admin.headers).status_code == 404
     superadmin = make_user(UserRole.SUPERADMIN)
     assert client.delete("/api/admin/users/999999", headers=superadmin.headers).status_code == 404
 

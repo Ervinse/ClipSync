@@ -70,20 +70,18 @@ def test_admin_file_listing_is_metadata_only(client, make_user):
     assert "download_url" not in item
 
 
-def test_admin_user_detail_has_no_clipboard_content(client, make_user):
+def test_admin_user_views_have_no_clipboard_content(client, make_user):
     victim = make_user()
     admin = make_user(UserRole.ADMIN)
     set_clipboard(client, victim, "PRIVATE-TEXT")
-    resp = client.get(f"/api/admin/users/{victim.id}", headers=admin.headers)
-    assert resp.status_code == 200
-    assert "PRIVATE-TEXT" not in resp.text
-    assert "password_hash" not in resp.text
-
-
-def test_plain_user_cannot_reach_admin(client, make_user):
-    user = make_user()
-    for path in ["/api/admin/stats", "/api/admin/users", "/api/admin/files", "/api/admin/invite-batches", "/api/admin/settings"]:
-        assert client.get(path, headers=user.headers).status_code == 403, path
+    # 用户列表，以及修改配额后返回的用户详情：都只有元数据
+    listing = client.get("/api/admin/users", headers=admin.headers)
+    detail = client.patch(f"/api/admin/users/{victim.id}/quota", json={"quota_bytes": 1024}, headers=admin.headers)
+    for resp in (listing, detail):
+        assert resp.status_code == 200
+        assert "PRIVATE-TEXT" not in resp.text
+        assert "password_hash" not in resp.text
+    assert detail.json()["clipboard_updated_at"] is not None
 
 
 @pytest.mark.parametrize("method,path,body", [

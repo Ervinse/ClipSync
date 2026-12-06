@@ -1,7 +1,8 @@
-"""接口的通用行为：安全响应头与 CSP、校验错误的响应、报错文案统一、同一条内容被并发删除"""
+"""接口的通用行为：安全响应头与 CSP、CORS 白名单、HSTS 开关、校验错误的响应、报错文案统一、同一条内容被并发删除"""
 import pytest
 
 from app.api import files as files_api
+from app.config import settings
 from app.models import UserRole
 
 from tests.helpers import new_text, race_with_row_lock, upload
@@ -21,6 +22,27 @@ def test_api_responses_carry_a_restrictive_csp(client, make_user):
     expected = "default-src 'none'; frame-ancestors 'none'"
     assert client.get("/api/auth/me", headers=user.headers).headers["content-security-policy"] == expected
     assert client.get("/api/auth/me").headers["content-security-policy"] == expected
+
+
+def test_cors_allows_only_whitelisted_origin(client):
+    """安全红线：只有 CORS_ORIGINS 白名单里的来源拿得到跨域许可，其他来源（含预检请求）都拿不到"""
+    allowed = settings.CORS_ORIGINS_LIST[0]
+    evil = "https://evil.example.com"
+    assert client.get("/", headers={"Origin": allowed}).headers["access-control-allow-origin"] == allowed
+    assert "access-control-allow-origin" not in client.get("/", headers={"Origin": evil}).headers
+    preflight = client.options(
+        "/api/auth/me",
+        headers={"Origin": evil, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "Authorization"},
+    )
+    assert "access-control-allow-origin" not in preflight.headers
+
+
+def test_hsts_follows_setting(client, monkeypatch):
+    """HSTS 只在 HSTS_ENABLED 开启时下发：HTTP 部署时发了会让浏览器之后拒绝访问"""
+    monkeypatch.setattr(settings, "HSTS_ENABLED", False)
+    assert "strict-transport-security" not in client.get("/").headers
+    monkeypatch.setattr(settings, "HSTS_ENABLED", True)
+    assert client.get("/").headers["strict-transport-security"] == "max-age=31536000; includeSubDomains"
 
 
 # ---------- 校验错误的响应 ----------

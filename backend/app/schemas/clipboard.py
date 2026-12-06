@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # 文本上限 4MB，按 UTF-8 字节算（多字节字符按字符数校验会放过超长内容）。
 # 请求体是 JSON：换行、制表符、引号、反斜杠转义后占 2 字节，所以 4MB 的文本最多约 8MB，
@@ -38,8 +38,7 @@ class ClipboardResponse(BaseModel):
     access_code: Optional[str] = None
     access_expires_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ClipboardHistoryItem(BaseModel):

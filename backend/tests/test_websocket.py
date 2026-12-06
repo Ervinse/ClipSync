@@ -89,6 +89,21 @@ def test_ws_closed_when_user_disabled(client, make_user):
             ws.receive_text()
 
 
+def test_ws_registered_after_owner_disabled_is_closed(client, make_user, monkeypatch):
+    """握手校验通过、登记连接之前用户被禁用（此时断开动作看不到这条连接）：登记后再确认一次，随即以 1008 关闭"""
+    from app.api import ws as ws_api
+
+    user = make_user(active=False)
+
+    async def _stale_auth(_websocket):
+        return ws_api._Peer(user_id=user.id)  # 模拟握手时用户还是启用的
+    monkeypatch.setattr(ws_api, "_authenticate", _stale_auth)
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with ws_connect(client, user.token) as ws:
+            ws.receive_text()
+    assert exc.value.code == 1008
+
+
 # ---------- 连接管理器 ----------
 
 def test_broadcast_closes_connection_that_failed_to_send():

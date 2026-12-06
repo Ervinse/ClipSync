@@ -19,7 +19,7 @@ export async function copyText(text, successMessage) {
  * navigator.clipboard 只在安全上下文（HTTPS / localhost）可用。项目支持纯 HTTP 内网部署，
  * 不满足时降级到隐藏 textarea + execCommand('copy')。返回是否复制成功。
  */
-export async function copyToClipboard(text) {
+async function copyToClipboard(text) {
   if (window.isSecureContext && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text)
