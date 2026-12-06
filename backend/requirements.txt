@@ -1,4 +1,6 @@
 # 运行依赖（生产镜像只安装本文件；开发与测试另装 requirements-dev.txt）
+# 这里只列直接依赖；全部依赖（含间接依赖）的版本由 requirements.lock 锁定，升级步骤见该文件开头
+-c requirements.lock
 
 # Web 框架
 fastapi==0.115.6

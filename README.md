@@ -654,7 +654,8 @@ CodeProject/
     │   ├── scripts/              # create_superadmin.py / cleanup_expired.py（定时清理，由宿主机 cron 经 docker compose exec 调用）
     │   ├── tests/                # pytest 用例：安全边界、并发、实时推送、上传下载等（使用独立库 clipsync_test）
     │   ├── pytest.ini
-    │   ├── requirements.txt      # 运行依赖（生产镜像只装这个）
+    │   ├── requirements.txt      # 运行依赖的直接依赖（生产镜像只装这个），开头用 -c 引用 requirements.lock
+    │   ├── requirements.lock     # 全部运行依赖（含间接依赖）的锁定版本，镜像与开发环境一致；升级步骤见文件开头
     │   ├── requirements-dev.txt  # 运行依赖 + pytest、httpx 测试依赖
     │   ├── .env.example
     │   ├── .dockerignore         # 构建镜像时排除 .env、虚拟环境、测试与上传数据
