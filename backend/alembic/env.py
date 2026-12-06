@@ -50,9 +50,11 @@ def do_run_migrations(connection: Connection) -> None:
 async def run_async_migrations() -> None:
     """异步模式（直接对数据库执行）"""
     # 直接用 settings.DATABASE_URL 创建引擎，避免 ConfigParser 插值问题
+    # 会话时区固定 UTC，与应用连接（app/database.py）一致，迁移里的 NOW() 不受 MySQL 全局时区影响
     connectable = create_async_engine(
         settings.DATABASE_URL,
         poolclass=pool.NullPool,
+        connect_args={"init_command": "SET time_zone = '+00:00'"},
     )
 
     async with connectable.connect() as connection:

@@ -1,13 +1,18 @@
-"""数据库环境：MySQL 版本、字符集与排序规则、会话时区、迁移版本、登录用户名尾随空格、4 字节字符
+"""数据库环境：MySQL 版本、字符集与排序规则、会话时区、迁移版本与往返、登录用户名尾随空格、4 字节字符
 
 部署使用 MySQL 8.4 LTS（docker-compose.yml 固定版本号），测试库应与之一致。
 """
+import asyncio
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 from sqlalchemy import text
 
-from tests.conftest import TEST_DB_NAME, TEST_PASSWORD
+from app.config import settings
+from tests.conftest import BACKEND_DIR, TEST_DB_NAME, TEST_PASSWORD
 
 VERSIONS_DIR = Path(__file__).resolve().parent.parent / "alembic" / "versions"
 
@@ -95,3 +100,58 @@ def test_four_byte_characters_round_trip(client, make_user):
     client.put("/api/clipboard", json={"content": "next"}, headers=user.headers)
     history = client.get("/api/clipboard/history", headers=user.headers).json()["items"]
     assert history[0]["content"] == content
+
+
+# 迁移往返用单独的临时库，不动其他测试共用的 clipsync_test
+MIGRATE_DB_NAME = f"{TEST_DB_NAME}_migrate"
+
+
+async def _run_on_server(*statements):
+    import aiomysql
+
+    conn = await aiomysql.connect(
+        host=settings.DB_HOST,
+        port=settings.DB_PORT,
+        user=settings.DB_USER,
+        password=settings.DB_PASSWORD,
+    )
+    try:
+        async with conn.cursor() as cur:
+            results = []
+            for sql, params in statements:
+                await cur.execute(sql, params)
+                results.append(await cur.fetchall())
+            return results
+    finally:
+        conn.close()
+
+
+def _alembic(*args):
+    env = {**os.environ, "DB_NAME": MIGRATE_DB_NAME}
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", *args],
+        cwd=BACKEND_DIR, env=env, capture_output=True, text=True,
+    )
+    assert result.returncode == 0, f"alembic {' '.join(args)} 失败：\n{result.stdout}\n{result.stderr}"
+
+
+def test_migrations_round_trip():
+    # upgrade head → downgrade base → upgrade head → alembic check：每个迁移的 downgrade 都能执行，
+    # 降级后不留表，重新升级后与模型一致
+    asyncio.run(_run_on_server(
+        (f"DROP DATABASE IF EXISTS `{MIGRATE_DB_NAME}`", None),
+        (f"CREATE DATABASE `{MIGRATE_DB_NAME}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci", None),
+    ))
+    try:
+        _alembic("upgrade", "head")
+        _alembic("downgrade", "base")
+        [tables] = asyncio.run(_run_on_server((
+            "SELECT TABLE_NAME FROM information_schema.TABLES "
+            "WHERE TABLE_SCHEMA = %s AND TABLE_NAME <> 'alembic_version'",
+            (MIGRATE_DB_NAME,),
+        )))
+        assert tables == (), f"downgrade base 后还剩表：{tables}"
+        _alembic("upgrade", "head")
+        _alembic("check")
+    finally:
+        asyncio.run(_run_on_server((f"DROP DATABASE IF EXISTS `{MIGRATE_DB_NAME}`", None)))
