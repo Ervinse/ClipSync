@@ -10,9 +10,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # 只装运行依赖（requirements.txt），测试依赖在 requirements-dev.txt，不进生产镜像。
+# requirements.txt 开头用 -c 引用 requirements.lock，间接依赖也按锁定版本安装，与跑测试的开发环境一致。
 # 不安装 gcc 等编译工具：这些依赖都有 manylinux x86_64 预编译包（aiomysql 为纯 Python），
 # 新增依赖若没有预编译包，pip 会因缺编译器报错，届时再按需补装
-COPY requirements.txt .
+COPY requirements.txt requirements.lock ./
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
