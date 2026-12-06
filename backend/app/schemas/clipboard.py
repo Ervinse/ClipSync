@@ -5,8 +5,9 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # 文本上限 4MB，按 UTF-8 字节算（多字节字符按字符数校验会放过超长内容）。
-# 请求体是 JSON：换行、制表符、引号、反斜杠转义后占 2 字节，所以 4MB 的文本最多约 8MB，
-# 仍小于 Nginx 的 client_max_body_size（10m），超限时由后端返回中文提示而不是 Nginx 的 413 页面。
+# 请求体是 JSON：中文原样发送；换行、制表符、引号、反斜杠转义后占 2 字节，普通文本仍小于 Nginx 的
+# client_max_body_size（10m），超限时由后端返回中文提示。其余控制字符转义成 6 字节的 \u00XX，
+# 控制字符占大半时接近 4MB 的文本会超过 10m，在 Nginx 就被 413 拒绝（README 5.4）。
 # 数据库列 MEDIUMTEXT 的容量是 16MB，这里留有余量。云剪切板与文本栏目共用这个上限。
 MAX_CONTENT_BYTES = 4 * 1024 * 1024
 

@@ -20,6 +20,7 @@ ClipSync 只支持 Docker Compose 部署：MySQL、后端、前端（Nginx）三
 - compose 项目名固定为 `clipsync`，网络和数据卷名不随部署目录的名字变化。
 - backend 每次启动先执行 `alembic upgrade head` 升级表结构，再以**单 worker** 运行 uvicorn。WebSocket 连接表与限流计数都在进程内存中，不能多进程、多实例运行。
 - 数据库端口只绑定宿主机 `127.0.0.1`，外部连不进来，只供宿主机本机和 SSH 隧道查询（第 12 节）。
+- 登录、注册、快速访问的限流按 frontend 看到的来源地址计数（Nginx 把它写进 `X-Forwarded-For` 交给 backend）。两种情况下全体用户会共用一份额度，一个人刷满就会让所有人收到 429：服务器有公网 IPv6 地址时，IPv6 访客经 Docker 端口转发后来源可能都是网关地址 `172.28.0.1`；服务器前面还有 CDN 或另一层反向代理时，来源都是那一层的地址。这两种情况还没在真实服务器上验证过，确认方法见第 15 节。
 - backend、frontend 设了 `pull_policy: never`：镜像只来自 `docker load` 或方式 B 的本地构建，找不到时直接报错，不会去镜像仓库拉同名镜像。
 - 每个容器的日志最多保留 3 个 10MB 的文件。backend 以非 root 用户运行并去掉全部 Linux capability；frontend 去掉全部 capability，只保留 Nginx 启动需要的 `CHOWN`、`SETUID`、`SETGID`、`NET_BIND_SERVICE`。
 
@@ -297,6 +298,14 @@ bash health_check.sh
 
 更新前先备份（`bash backup.sh`）。backend 启动时会自动执行数据库迁移，迁移不会自动回退。
 
+从 v1.5.0 或更早的版本更新时，用户会看到这些变化：
+
+- 会话超时默认开启：空闲 2 小时自动退出（以前登录一次 7 天内有效）。管理后台「设置」页可以改时长或关闭；关闭后登录有效期回到 `.env` 的 `JWT_EXPIRE_MINUTES`。
+- 更新前已登录的用户不用马上重新登录，之后同样按会话超时的规则，空闲满时长自动退出。
+- 页面打开期间登录会自动续期，但从输入密码登录起最长 30 天，到期必须重新登录。
+- 管理后台新增「踢出」：被踢出的用户所有已登录的页面立即失效，账号不禁用，重新登录即可。踢出不影响快速访问，要切断快速访问须清除访问码或禁用账号。
+- 禁用后再启用的用户需要重新登录。
+
 ### 7.1 方式 A
 
 ```powershell
@@ -418,7 +427,7 @@ docker compose up -d backend
 - 两者要一起恢复：数据库里记录了文件，文件备份里是文件内容。
 - 两者不是同一时刻的快照：先导出数据库，再打包文件，中间相差的时间取决于文件多少。这段时间里新上传的文件，恢复后在磁盘上但页面上不显示；被删除的文件，恢复后页面上还在，下载时提示文件已丢失，删掉这条记录即可。cron 安排在夜里执行，一般遇不到。
 - 导出失败或内容不完整时，脚本只删除失败的那一份、以非零退出码结束，不会留下看似正常的空备份。数据库备份成功而文件备份失败时，这次的数据库备份会保留，但没有同一时间戳的文件备份，恢复时要选两者都存在的一组。
-- 备份目录和文件只允许 root 读写：数据库备份里有明文的剪贴板文本。
+- 备份目录和文件只允许 root 读写：数据库备份里有明文的云剪切板与文本栏目内容。
 - 可以用环境变量 `BACKUP_DIR`、`DB_KEEP_DAYS`、`FILES_KEEP_DAYS` 调整目录和保留天数，例如 `DB_KEEP_DAYS=60 bash backup.sh`。改 cron 里的调用时同样适用。
 - `health_check.sh` 也按 `BACKUP_DIR`（默认 `/var/backups/clipsync`）查找最近一次备份。改了备份目录后，检查时也要带上：`BACKUP_DIR=<备份目录> bash health_check.sh`，否则会提示还没有备份。
 - 备份默认和服务器在同一块硬盘上，硬盘损坏或服务器被删除时会一起丢失。请定期把备份复制到其他机器，例如在另一台电脑上执行 `scp root@<服务器IP>:/var/backups/clipsync/clipsync_*_<日期>_* .`。
@@ -510,7 +519,7 @@ mysql -h 127.0.0.1 -P 13306 -u reader -p clipsync
 ### 12.4 注意
 
 - 服务器的 SSH 需要允许端口转发（`AllowTcpForwarding`，默认允许）。
-- 数据库里的剪贴板文本是明文（登录密码只存 bcrypt 哈希）。直接查数据库会绕过应用里「admin 不能查看他人内容」的限制，这个入口只应留给运维者本人。
+- 数据库里的云剪切板与文本栏目内容是明文（登录密码只存 bcrypt 哈希）。直接查数据库会绕过应用里「admin 不能查看他人内容」的限制，这个入口只应留给运维者本人。
 ## 13. 升级 MySQL
 
 MySQL 的版本号固定在 `docker-compose.yml` 的 `image:` 一行，随新版本的部署包更新。
@@ -571,6 +580,7 @@ docker image prune                        # 删除没有标签的旧镜像层（
 | 开启了 SELinux 的系统上，frontend 日志里读取 Nginx 配置报 `Permission denied` | Docker 启用了 SELinux 支持（`/etc/docker/daemon.json` 里 `"selinux-enabled": true`）时，挂载的文件需要容器可读的标签：在部署目录执行 `chcon -Rt container_file_t .`，再 `docker compose up -d --force-recreate frontend` |
 | 端口 80 或 3306 被占用 | 修改 `.env` 的 `HTTP_PORT`（同时修改 `CORS_ORIGINS`，加上端口号）或 `DB_HOST_PORT` |
 | `backup.sh` 报 `service "db" is not running` | 容器没有运行，`docker compose up -d` 后重试 |
+| 很多用户同时收到「操作过于频繁」（429），但并没有人频繁操作 | 来源地址可能被合并成了一个（第 1 节）。`docker compose logs --tail 200 frontend` 查看访问日志，每行第一列是来源地址：大量请求都来自 `172.28.0.1`，说明是经 Docker 转发的 IPv6 访客；都来自少数几个 CDN 或反向代理的地址，说明前面还有一层代理。限流计数在内存里，`docker compose restart backend` 可以立即清零 |
 | `172.28.0.0/16` 与服务器已有网段冲突 | 同时修改 `docker-compose.yml` 的 `subnet` 和 backend `command` 里的 `--forwarded-allow-ips`。这两处会随部署包更新被覆盖，每次更新后都要重新修改 |
 | `build-release.ps1` 报「无法连接 Docker」 | Docker Desktop 没有启动，或还在启动中 |
 | `build-release.ps1` 在下载镜像或 `npm ci`、`pip install` 时失败 | 开发机访问 Docker Hub、npm、PyPI 不稳定，网络恢复后重试 |
