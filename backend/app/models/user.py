@@ -25,5 +25,5 @@ class User(Base):
     quota_bytes: Mapped[int] = mapped_column(BigInteger, default=104857600, nullable=False)  # 默认 100MB
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # 踢人机制：登录时写入 JWT；每次请求比对，不一致则 401。管理员调用 kick 接口时 +1
-    token_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    token_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)

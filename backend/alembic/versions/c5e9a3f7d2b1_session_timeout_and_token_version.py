@@ -39,8 +39,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_column('users', 'token_version')
+    # 先删数据再删列：MySQL 的 DDL 不能回滚，DELETE 出错时列还在，库不会停在半截状态
     op.execute(
-        "DELETE FROM settings WHERE key IN "
+        "DELETE FROM settings WHERE `key` IN "
         "('session_timeout_enabled', 'session_timeout_minutes')"
     )
+    op.drop_column('users', 'token_version')
