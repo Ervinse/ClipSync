@@ -11,7 +11,8 @@
 const BASE_RECONNECT_DELAY = 1000
 const MAX_RECONNECT_DELAY = 30000
 const HEARTBEAT_INTERVAL = 30000
-// 服务端以 1008（policy violation）关闭：token 无效、用户被禁用或删除，重连没有意义
+// 服务端以 1008（policy violation）关闭：token 无效，用户被禁用、删除或踢出，重连没有意义。
+// 其他关闭码（含 token 到期的 4001）照常重连：续期后 setToken 换上的新 token 会用于重连
 const POLICY_VIOLATION = 1008
 // 发出 ping 后这么久没收到任何消息，就认为连接已半断（休眠、切网络后 TCP 没有报错）并重建
 const PONG_TIMEOUT = 10000
@@ -120,7 +121,7 @@ export class WebSocketManager {
 
       if (this.manualClose) return
       if (event.code === POLICY_VIOLATION) {
-        // 凭证失效或账号被禁用：停止重连，交给上层处理（如跳转登录）
+        // 凭证失效，或账号被禁用、删除、踢出：停止重连，交给上层处理（如跳转登录）
         this.authFailed = true
         this.emit('auth_failed', event)
         return
@@ -130,6 +131,14 @@ export class WebSocketManager {
       if (!opened) this.emit('handshake_failed', event)
       this.scheduleReconnect()
     }
+  }
+
+  /**
+   * 换 token（续期、其他标签页续期后同步）：只换下次重连用的 token，不断开现有连接
+   */
+  setToken(token) {
+    if (this.manualClose || !token) return
+    this.token = token
   }
 
   /**

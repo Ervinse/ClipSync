@@ -142,17 +142,19 @@ const handleSaveSettings = async () => {
       return
     }
   }
+  const payload = {
+    registration_enabled: settingsForm.value.registration_enabled,
+    show_github_link: settingsForm.value.show_github_link,
+    default_quota_bytes: mbToBytes(quotaMB),
+    session_timeout_enabled: settingsForm.value.session_timeout_enabled,
+  }
+  // 超时关闭时不提交时长：输入框可能已被清空，提交了会被后端拒绝；库里原有的时长保留，重新开启时沿用
+  if (settingsForm.value.session_timeout_enabled) payload.session_timeout_minutes = timeoutMinutes
   try {
     isSavingSettings.value = true
-    await adminStore.updateSettings({
-      registration_enabled: settingsForm.value.registration_enabled,
-      show_github_link: settingsForm.value.show_github_link,
-      default_quota_bytes: mbToBytes(quotaMB),
-      session_timeout_enabled: settingsForm.value.session_timeout_enabled,
-      session_timeout_minutes: timeoutMinutes,
-    })
+    await adminStore.updateSettings(payload)
     syncSettingsForm()
-    // 侧栏的 GitHub 链接开关随 /auth/me 下发：重取一次，改完立刻在本页侧栏生效（失败不影响保存结果）
+    // 侧栏的 GitHub 链接开关与超时时长随 /auth/me 下发：重取一次，改完立刻在本页生效（失败不影响保存结果）
     userStore.fetchUserInfo().catch(() => {})
     toast.success('系统设置已保存')
   } catch (error) {
@@ -1272,7 +1274,7 @@ const handleEditDeployNote = async (record) => {
         <div class="setting-row" v-if="settingsForm.session_timeout_enabled">
           <div class="setting-text">
             <label class="setting-title" for="session-timeout">超时时长</label>
-            <span class="setting-desc">从最后一次操作开始计时的空闲时长；已登录用户在下一次操作或刷新页面后按新时长生效</span>
+            <span class="setting-desc">从最后一次操作开始计时的空闲时长；已打开的页面最迟在刷新或重新登录后按新时长计算</span>
           </div>
           <span class="input-with-suffix quota-input">
             <input

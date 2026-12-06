@@ -18,12 +18,11 @@ app.use(createPinia())
 // 若此时 isLoggedIn 还是 false，刷新受保护页面会被守卫踢回 /login。
 const userStore = useUserStore()
 
-// 其他标签页登录 / 登出 / 换账号会改写 localStorage 里的 token：
-// 本页的内存状态（用户信息、各 store 数据、WS 连接）已属于旧账号，整页重载以新 token 重新初始化
+// 其他标签页改写了 localStorage 里的 token：同一账号续期只换上新 token，不打断本页（上传、编辑都不受影响）；
+// 登录 / 登出 / 换账号时本页的内存状态（用户信息、各 store 数据、WS 连接）已属于旧账号，整页重载以新 token 重新初始化
 window.addEventListener('storage', (event) => {
-  if (event.key === 'access_token' && event.newValue !== userStore.token) {
-    window.location.reload()
-  }
+  if (event.key !== 'access_token' || event.newValue === userStore.token) return
+  if (!userStore.syncTokenFromStorage(event.newValue)) window.location.reload()
 })
 
 userStore.init().finally(() => {

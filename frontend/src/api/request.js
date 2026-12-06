@@ -17,7 +17,12 @@ const request = axios.create({
 })
 
 // 这些请求返回 401 / 403 只表示「凭证不对 / 账号已禁用」，不代表已登录状态失效，不能整页跳转
-const NO_AUTH_LOST = ['/auth/login', '/auth/register', '/auth/refresh']
+// （续期 /auth/refresh 不在其中：它返回 401 说明登录已失效，照常登出）
+const NO_AUTH_LOST = ['/auth/login', '/auth/register']
+
+// 422 时 pydantic 自带的英文提示对用户没有意义，换成这句；后端自定义校验写的中文提示照常显示
+const INVALID_INPUT_MESSAGE = '提交的内容不符合要求'
+const hasChinese = (s) => /\p{Script=Han}/u.test(s)
 
 // 请求拦截器：自动附加 Token（用本标签页 store 里的 token，不读 localStorage，避免多标签页串号）
 request.interceptors.request.use(
@@ -46,8 +51,12 @@ export async function extractMessage(status, data) {
   let message = data?.detail
   // 422 校验错误的 detail 是数组 [{ loc, msg, type }]
   if (Array.isArray(message)) {
-    // pydantic 的自定义校验会给 msg 加上英文前缀 "Value error, "，对用户没有意义，去掉
-    message = message.map((e) => e?.msg?.replace(/^Value error,\s*/i, '')).filter(Boolean).join('；')
+    // pydantic 的自定义校验会给 msg 加上英文前缀 "Value error, "，去掉；
+    // 不含中文的是 pydantic 自带的英文提示，原文只打到控制台，界面显示通用提示
+    const msgs = message.map((e) => e?.msg?.replace(/^Value error,\s*/i, '')).filter(Boolean)
+    const english = msgs.filter((m) => !hasChinese(m))
+    if (english.length) console.warn('请求校验失败:', message)
+    message = [...new Set(msgs.map((m) => (hasChinese(m) ? m : INVALID_INPUT_MESSAGE)))].join('；')
   }
   if (status === 429 && !data?.detail) {
     message = '操作过于频繁，请稍后再试'

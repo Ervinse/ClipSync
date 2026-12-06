@@ -8,6 +8,7 @@ import toast from '../utils/toast'
 import { confirmDialog } from '../utils/dialog'
 import { askConflict } from '../utils/conflict'
 import { SAVE_KEY_HINT, isSaveShortcut, confirmDiscardChanges } from '../utils/editor'
+import { registerDraftCollector, takeDrafts } from '../utils/unsavedDrafts'
 import AccessCodeButton from '../components/AccessCodeButton.vue'
 import AccessCodeDialog from '../components/AccessCodeDialog.vue'
 
@@ -95,15 +96,40 @@ const loadClipboard = async () => {
   }
 }
 
-onMounted(() => {
+// 登录失效（超时、被踢出等）时由 user store 收集：编辑框里没保存的内容暂存到本标签页
+const collectDraft = () =>
+  isDirty.value && !loadError.value ? { content: textContent.value, baseVersion: baseVersion.value } : null
+
+// 同一账号重新登录后：上次登录失效时有没保存的内容，问用户要不要放回编辑框
+const offerRestore = async () => {
+  const saved = takeDrafts('clipboard', userStore.userInfo?.id)
+  if (typeof saved?.content !== 'string' || saved.content === textContent.value) return
+  const ok = await confirmDialog({
+    title: '恢复未保存的内容？',
+    message: '上次登录失效时，编辑框里还有没保存的修改。恢复后请检查一下再保存。',
+    confirmText: '恢复',
+    cancelText: '不用了',
+  })
+  if (!ok || loadError.value) return
+  textContent.value = saved.content
+  // 用暂存时的版本号：这期间别处改过的话，保存时会提示冲突，不会悄悄覆盖
+  if (Number.isInteger(saved.baseVersion)) baseVersion.value = saved.baseVersion
+}
+
+let unregisterDraft = null
+
+onMounted(async () => {
   window.addEventListener('beforeunload', onBeforeUnload)
+  unregisterDraft = registerDraftCollector('clipboard', collectDraft)
   // 先注册监听再拉数据，拉取期间的推送也不会漏掉
   clipboardStore.setupWebSocket()
-  return loadClipboard()
+  await loadClipboard()
+  if (!loadError.value) await offerRestore()
 })
 
 onUnmounted(() => {
   window.removeEventListener('beforeunload', onBeforeUnload)
+  unregisterDraft?.()
   clipboardStore.historyVisible = false
   clipboardStore.hasUnsavedEdit = false
   clipboardStore.cleanupWebSocket()
