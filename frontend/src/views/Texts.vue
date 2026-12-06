@@ -8,6 +8,7 @@ import toast from '../utils/toast'
 import { confirmDialog } from '../utils/dialog'
 import { createTextDrafts } from '../utils/textDrafts'
 import { confirmDiscardChanges } from '../utils/editor'
+import { registerDraftCollector, takeDrafts } from '../utils/unsavedDrafts'
 import { utf8Bytes } from '../utils/format'
 import TextEditorCard from '../components/TextEditorCard.vue'
 import AccessCodeButton from '../components/AccessCodeButton.vue'
@@ -63,17 +64,65 @@ const onBeforeUnload = (event) => {
   event.returnValue = ''
 }
 
-const loadTexts = () => textsStore.fetchTexts().catch(() => {})
+const loadTexts = () => textsStore.fetchTexts().then(() => true, () => false)
 
-onMounted(() => {
+// 登录失效（超时、被踢出等）时由 user store 收集：各段没保存的修改暂存到本标签页
+const collectDraft = () => {
+  const items = Object.entries(drafts)
+    .filter(([, d]) => isDirty(d))
+    .map(([id, d]) => ({ id, title: d.title, content: d.content, version: d.version }))
+  return items.length ? { items } : null
+}
+
+// 同一账号重新登录后：上次登录失效时有没保存的修改，问用户要不要放回对应的编辑框
+const offerRestore = async () => {
+  const saved = takeDrafts('texts', userStore.userInfo?.id)
+  const items = Array.isArray(saved?.items) ? saved.items : []
+  if (!items.length) return
+  const ok = await confirmDialog({
+    title: '恢复未保存的修改？',
+    message: `上次登录失效时，有 ${items.length} 段文本还没保存。恢复后请检查一下再保存。`,
+    confirmText: '恢复',
+    cancelText: '不用了',
+  })
+  if (!ok) return
+  let missing = 0
+  for (const item of items) {
+    const key = String(item.id)
+    // 长文本先取全文才能编辑；取不到或已被删除的无法恢复
+    if (drafts[key] && !drafts[key].loaded) await loadFull(key)
+    const d = drafts[key]
+    if (!d?.loaded) {
+      missing++
+      continue
+    }
+    d.title = String(item.title ?? '')
+    d.content = String(item.content ?? '')
+    // 暂存之后别处改过：沿用暂存时的版本号并标记「已在别处更新」，保存时走冲突处理，不会悄悄覆盖
+    if (Number.isInteger(item.version) && item.version !== d.version) {
+      d.version = item.version
+      d.remoteChanged = true
+    }
+  }
+  if (missing) toast.error(`有 ${missing} 段文本已被删除或载入失败，未能恢复`)
+}
+
+let unregisterDraft = null
+
+onMounted(async () => {
   window.addEventListener('beforeunload', onBeforeUnload)
+  unregisterDraft = registerDraftCollector('texts', collectDraft)
   // 先挂监听再拉列表，避免拉取期间漏掉其他终端的变更
   textsStore.setupWebSocket()
-  return loadTexts()
+  if (!(await loadTexts())) return
+  // 列表同步到草稿（drafts）由上面的 watch 完成，等它执行完再恢复
+  await nextTick()
+  await offerRestore()
 })
 
 onUnmounted(() => {
   window.removeEventListener('beforeunload', onBeforeUnload)
+  unregisterDraft?.()
   textsStore.hasUnsavedEdit = false
   textsStore.cleanupWebSocket()
 })
