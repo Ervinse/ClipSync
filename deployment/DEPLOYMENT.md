@@ -372,7 +372,7 @@ vi .env                     # CLIPSYNC_TAG 改成旧的版本号或提交号
 docker compose up -d
 ```
 
-- 如果要回滚的那次更新包含数据库迁移，旧版本可能无法使用新的表结构：先按第 10.3 节用更新前的备份恢复数据库，再回滚。
+- 如果要回滚的那次更新包含数据库迁移（backend 日志里有 `Running upgrade ... -> ...`），旧版本的 backend 认不出新的表结构版本，启动时报 `Can't locate revision identified by '<版本号>'` 并反复重启，`up -d` 报 `dependency failed to start`。这时先停掉 backend、frontend（`docker compose stop backend frontend`），按第 10.3 节用更新前的备份恢复数据库，再回滚。
 - 新旧版本的 compose 或 Nginx 配置有差别时，再把旧版本的部署包解压到部署目录，然后执行 `docker compose up -d --force-recreate backend frontend`。所以建议在服务器上保留最近几次的部署包。
 - 旧镜像占用磁盘时删除：`docker rmi clipsync-backend:<提交号> clipsync-frontend:<提交号>`（正式版本还要删掉 `<版本号>` 标签，同一个镜像的标签全部删掉后才会释放空间）。
 ## 9. 使用 HTTPS
@@ -569,7 +569,7 @@ docker image prune                        # 删除没有标签的旧镜像层（
 | backend 反复重启，日志提示 `JWT_SECRET 过弱` | `JWT_SECRET` 少于 32 位、字符过于单一（如整串同一个字符）或含示例占位文字，用 `openssl rand -hex 32` 重新生成 |
 | backend 日志 `Access denied for user` | `.env` 的数据库密码与数据库里实际的账号不一致，常见于数据卷已存在后又修改了密码（第 6.2 节） |
 | db 一直不是 healthy | `docker compose logs db`。磁盘满、数据目录损坏、内存不足都会导致 MySQL 启动失败 |
-| `up -d` 报 `dependency failed to start`，提到 clipsync-backend；或 `docker compose ps` 里 backend 为 unhealthy | backend 没能在启动后 2 分钟内响应，或运行中连续约 1 分钟无响应。`docker compose logs --tail 100 backend` 查看原因：数据库迁移失败、连不上数据库、配置项不合法时 backend 会退出并反复重启，日志里有具体错误。Docker 不会自动重启 unhealthy 的容器：排除原因后 `docker compose up -d`；只是卡住时 `docker compose restart backend` |
+| `up -d` 报 `dependency failed to start`，提到 clipsync-backend；或 `docker compose ps` 里 backend 为 unhealthy | backend 没能在启动后 2 分钟内响应，或运行中连续约 1 分钟无响应。`docker compose logs --tail 100 backend` 查看原因：数据库迁移失败、连不上数据库、配置项不合法时 backend 会退出并反复重启，日志里有具体错误；日志是 `Can't locate revision` 时，是回滚到了比数据库更旧的版本，按第 8 节先恢复更新前的备份。Docker 不会自动重启 unhealthy 的容器：排除原因后 `docker compose up -d`；只是卡住时 `docker compose restart backend` |
 | 容器启动即退出，日志 `exec format error` | 服务器不是 x86_64 |
 | 页面能打开，但登录或操作时报错 | `docker compose logs backend` 查看具体错误 |
 | 页面打不开 | 依次检查：`docker compose ps` 中 frontend 是否为 Up；本机 `curl -I http://127.0.0.1:<HTTP_PORT>/` 是否 200（启用 HTTPS 后应为 301）；云安全组是否放行了端口 |
