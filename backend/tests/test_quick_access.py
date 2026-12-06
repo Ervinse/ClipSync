@@ -10,7 +10,7 @@ from app.core.quick_access import MAX_FAILURES
 from app.core.timeutil import utcnow
 from app.models import Clipboard, File, Text, User, UserRole
 
-from tests.helpers import new_text, quick_headers, quick_login, set_code, upload, ws_connect
+from tests.helpers import new_text, quick_headers, quick_login, set_code, sync_connection, upload, ws_connect
 
 
 # ---------- 设置访问码 ----------
@@ -25,6 +25,39 @@ def test_code_is_case_insensitive_and_trimmed(client, make_user):
     user = make_user()
     assert set_code(client, user, "clipboard", code="  My.Code-1 ")["access_code"] == "my.code-1"
     assert quick_login(client, f"{user.username.upper()}@MY.CODE-1").status_code == 200
+
+
+@pytest.mark.parametrize("target_type", ["text", "file"])
+def test_set_code_on_content_deleted_midway_returns_404(client, make_user, monkeypatch, target_type):
+    # 查到内容之后、改访问码之前，另一台设备删掉了它：返回 404，不广播
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.sql.dml import Update
+
+    user = make_user()
+    if target_type == "text":
+        target_id, table = new_text(client, user)["id"], "texts"
+    else:
+        target_id, table = upload(client, user, b"data").json()["id"], "files"
+    real_execute = AsyncSession.execute
+    seen = {"deleted": False}
+
+    async def delete_before_update(self, statement, *args, **kwargs):
+        if isinstance(statement, Update) and statement.table.name == table and not seen["deleted"]:
+            seen["deleted"] = True
+            conn = sync_connection()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(f"DELETE FROM `{table}` WHERE id = %s", (target_id,))
+            finally:
+                conn.close()
+        return await real_execute(self, statement, *args, **kwargs)
+
+    monkeypatch.setattr(AsyncSession, "execute", delete_before_update)
+    with ws_connect(client, user.token) as ws:
+        set_code(client, user, target_type, target_id, expect=404)
+        ws.send_text('{"type":"ping"}')
+        assert ws.receive_json() == {"type": "pong"}  # 没有 access_codes_changed 推送
+    assert seen["deleted"], "没有走到「查到之后、改之前」这一步，测试没有意义"
 
 
 def test_cannot_set_code_on_others_content(client, make_user):

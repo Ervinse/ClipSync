@@ -108,16 +108,12 @@ async def write_clipboard(
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=CONFLICT_DETAIL)
 
-    if consumed_history_id is None and old_clipboard is not None and old_clipboard.content == content:
-        # 内容没变：不加版本号、不刷新时间、不广播（与文本栏目一致），别处带着当前版本号保存时不会被误判为冲突。
+    current_content = old_clipboard.content if old_clipboard else ""
+    if consumed_history_id is None and current_content == content:
+        # 内容没变（含从没保存过时保存空内容）：不加版本号、不刷新时间、不广播（与文本栏目一致），
+        # 别处带着当前版本号保存时不会被误判为冲突。
         # 先生成响应再回滚（回滚会让对象过期，之后不能再读属性）
-        unchanged = ClipboardResponse(
-            content=old_clipboard.content,
-            updated_at=old_clipboard.updated_at,
-            version=old_clipboard.version,
-            access_code=old_clipboard.access_code,
-            access_expires_at=old_clipboard.access_expires_at,
-        )
+        unchanged = to_clipboard_response(old_clipboard)
         await db.rollback()
         return unchanged
 
@@ -180,7 +176,10 @@ async def write_clipboard(
 
         if ids_to_delete:
             await db.execute(
-                delete(ClipboardHistory).where(ClipboardHistory.id.in_(ids_to_delete))
+                delete(ClipboardHistory).where(
+                    ClipboardHistory.id.in_(ids_to_delete),
+                    ClipboardHistory.user_id == user_id,  # 删除条件也带归属，与其他删除语句一致
+                )
             )
 
     await db.commit()

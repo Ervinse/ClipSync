@@ -139,16 +139,26 @@ def _save_chunk(src, partial_path: Path, limit: int) -> int:
     return written
 
 
+def _chunk_names(temp_dir: Path) -> list[str]:
+    """
+    已落盘分片的文件名（纯数字，不含 .part 临时文件）。
+    用 os.scandir：目录项自带类型，不必逐个 stat。每收到一片都要数一次，分片可多达 MAX_TOTAL_CHUNKS 个
+    """
+    with os.scandir(temp_dir) as entries:
+        return [e.name for e in entries if e.name.isdigit() and e.is_file(follow_symlinks=False)]
+
+
 def _count_chunks(temp_dir: Path) -> int:
-    """统计已落盘的分片数（只算纯数字文件名，不含 .part 临时文件）"""
-    return sum(1 for p in temp_dir.iterdir() if p.is_file() and p.name.isdigit())
+    """统计已落盘的分片数（目录不存在抛 FileNotFoundError）"""
+    return len(_chunk_names(temp_dir))
 
 
 def _list_chunk_indexes(temp_dir: Path) -> list[int]:
     """已落盘分片的索引，升序（目录不存在返回空列表）"""
-    if not temp_dir.is_dir():
+    try:
+        return sorted(int(name) for name in _chunk_names(temp_dir))
+    except FileNotFoundError:
         return []
-    return sorted(int(p.name) for p in temp_dir.iterdir() if p.is_file() and p.name.isdigit())
 
 
 def _open_for_download(path: Path):
@@ -365,6 +375,11 @@ async def upload_chunk(
     if not await run_in_threadpool(temp_dir.is_dir):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SESSION_GONE_DETAIL)
 
+    # 校验完先结束事务，写盘期间不占数据库连接（与 complete 合并前的做法相同）；
+    # 写完后的 UPDATE 在新事务里执行，按 rowcount 判断会话是否已被并发删除。
+    # expire_on_commit=False：提交后 session 的属性仍可读取
+    await db.commit()
+
     # 每个分片的期望大小：非最后一片等于 chunk_size，最后一片为剩余字节数
     if chunk_index < session.total_chunks - 1:
         expected_size = session.chunk_size
@@ -493,6 +508,14 @@ async def _complete_upload(data: UploadCompleteRequest, current_user: User, db: 
 
     try:
         actual_size = await run_in_threadpool(_merge_chunks, temp_dir, session.total_chunks, final_path)
+    except FileNotFoundError:
+        # 合并途中分片目录被清理掉了（会话到期被定时清理、上传被取消、用户被删除）：会话已不在，按 404 处理
+        logger.warning("合并时分片已被清理 upload_id=%s", data.upload_id)
+        await run_in_threadpool(final_path.unlink, missing_ok=True)
+        await run_in_threadpool(cleanup_upload_temp, data.upload_id)
+        await db.execute(_delete_own_session(data.upload_id, current_user.id))
+        await db.commit()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="上传会话已取消或已过期")
     except OSError:
         logger.exception("合并分片失败 upload_id=%s", data.upload_id)
         await run_in_threadpool(final_path.unlink, missing_ok=True)

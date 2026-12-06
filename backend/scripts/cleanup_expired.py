@@ -2,8 +2,9 @@
 
 访问码挂在云剪切板 / 文本 / 文件上，过期后把这一样内容上的访问码清空（内容本身保留）。
 
-本脚本由 cron 单独启动，不在后端服务进程里，运行期间没有其他请求并发执行；所以直接同步调用
-cleanup_upload_temp、delete_user_storage（内部是 shutil.rmtree），不会卡住用户请求，不需要放进线程池。
+本脚本由 cron 单独启动，不在后端服务进程里，所以直接同步调用 cleanup_upload_temp、
+delete_user_storage（内部是 shutil.rmtree），不会卡住用户请求，不需要放进线程池。
+运行期间用户请求照常处理：上传的取消、完成可能正好删掉扫描到的临时目录，已经不在的目录跳过。
 
 用法（在 backend/ 目录）：python -m scripts.cleanup_expired
 部署环境由宿主机 cron 每小时执行 docker compose exec -T backend python -m scripts.cleanup_expired
@@ -90,7 +91,11 @@ async def scan_orphans(cutoff):
                 get_upload_temp_dir(entry.name)  # 名字不是 UUID 会抛 ValueError，跳过
             except ValueError:
                 continue
-            if entry.stat().st_mtime >= cutoff_ts:
+            try:
+                mtime = entry.stat().st_mtime
+            except FileNotFoundError:
+                continue  # 扫描期间被取消或完成的上传删掉了
+            if mtime >= cutoff_ts:
                 continue  # 可能是刚 init、会话行尚未可见的目录，留到下次
             cleanup_upload_temp(entry.name)
             removed_tmp += 1

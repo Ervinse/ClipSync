@@ -128,11 +128,15 @@ async def set_access_code(
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="内容不存在或无权访问")
         name, head, old_code = row
-        await db.execute(
+        updated = await db.execute(
             update(model)
             .where(model.id == data.target_id, model.user_id == owner_id)
             .values(access_code=code, access_expires_at=expires_at)
         )
+        if updated.rowcount == 0:
+            # 查到之后、改之前被另一台设备删掉了：和其他被抢先的接口一样返回 404，不广播
+            await db.rollback()
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="内容不存在或无权访问")
         target_id = data.target_id
         label = _text_label(name, head) if model is Text else name
 
