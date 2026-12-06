@@ -1,8 +1,11 @@
 """认证路由：注册 / 登录 / 当前用户信息 / token 刷新"""
+import time
 from datetime import timedelta
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,10 +19,8 @@ from ..core.security import (
     burn_password_check,
     create_access_token,
     decode_access_token,
-    get_user_id_from_payload,
-    get_token_version_from_payload,
 )
-from ..core.deps import get_current_user
+from ..core.deps import get_current_user, security
 from ..core.app_settings import (
     get_registration_enabled,
     get_default_quota_bytes,
@@ -34,11 +35,15 @@ from .files import upload_reserved_bytes
 
 router = APIRouter()
 
+# 从输入密码登录起算，最多能续期这么久；超过后 /auth/refresh 拒绝，必须重新登录
+MAX_SESSION_AGE_SECONDS = 30 * 24 * 3600
 
-async def _issue_token(db: AsyncSession, user: User) -> str:
+
+async def _issue_token(db: AsyncSession, user: User, auth_time: Optional[int] = None) -> str:
     """
     按系统设置签发 JWT：会话超时启用时 exp = 配置时长，否则用 JWT_EXPIRE_MINUTES（长期）。
-    token_version 写入 ver：管理员踢人（递增版本号）后旧 token 立即失效。
+    token_version 写入 ver：管理员踢人或禁用账号（递增版本号）后旧 token 立即失效。
+    auth_time 是输入密码登录的时间（Unix 秒）：登录、注册时取当前时间，续期时沿用原值。
     """
     timeout_enabled = await get_session_timeout_enabled(db)
     if timeout_enabled:
@@ -46,8 +51,10 @@ async def _issue_token(db: AsyncSession, user: User) -> str:
         expires_delta = timedelta(minutes=minutes)
     else:
         expires_delta = None  # 落到 create_access_token 的默认 JWT_EXPIRE_MINUTES
+    if auth_time is None:
+        auth_time = int(time.time())
     return create_access_token(
-        data={"sub": str(user.id), "ver": user.token_version},
+        data={"sub": str(user.id), "ver": user.token_version, "auth_time": auth_time},
         expires_delta=expires_delta,
     )
 
@@ -218,15 +225,27 @@ async def get_current_user_info(
 @limiter.limit("30/minute")
 async def refresh_token(
     request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
-    刷新 JWT：在 token 仍有效期内调用，返回新 token（exp 顺延，ver 不变）。
+    刷新 JWT：在 token 仍有效期内调用，返回新 token（exp 顺延，ver 与 auth_time 不变）。
     前端在 token 快到期前调用，实现"有活动则自动续期"的会话超时逻辑。
 
-    安全红线：必须持有有效 token 才能刷新（已过期或已被踢出的不能刷）。
+    安全红线：必须持有有效 token 才能刷新（已过期或已被踢出的不能刷）；
+    从输入密码登录起超过 MAX_SESSION_AGE_SECONDS（30 天）后拒绝刷新，泄露的 token 不能靠续期无限期使用。
+    没有 auth_time 的 token（会话总时长上限上线前签发）以签发时间 iat 起算。
     限流 30 次/分钟，防止客户端 bug 造成洪泛。
     """
-    access_token = await _issue_token(db, current_user)
+    # get_current_user 已校验过这个 token，这里只取登录时间
+    payload = decode_access_token(credentials.credentials)
+    auth_time = payload.get("auth_time", payload.get("iat"))
+    if not isinstance(auth_time, int) or time.time() - auth_time > MAX_SESSION_AGE_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="登录已超过 30 天，请重新登录",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    access_token = await _issue_token(db, current_user, auth_time=auth_time)
     return Token(access_token=access_token)

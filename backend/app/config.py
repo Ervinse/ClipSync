@@ -8,6 +8,8 @@ from pydantic_settings import BaseSettings
 _PLACEHOLDER_MARKERS = ("change_this", "changeme", "change-me", "your_", "secret_key_here", "example")
 # 单个上传分片的上限：Nginx 的 client_max_body_size 是 10MB，留出 multipart 头和余量
 MAX_CHUNK_SIZE = 8 * 1024 * 1024
+# JWT_EXPIRE_MINUTES 的上限：1 年
+MAX_JWT_EXPIRE_MINUTES = 525600
 # 密钥里至少要有这么多种不同字符；`openssl rand -hex 32` 生成的串几乎必然远超此值，32 个同一字符之类的低熵串过不了
 _MIN_DISTINCT_CHARS = 10
 
@@ -66,6 +68,14 @@ class Settings(BaseSettings):
                 f"CHUNK_SIZE 必须在 1 到 {MAX_CHUNK_SIZE}（{MAX_CHUNK_SIZE // (1024 * 1024)}MB）字节之间："
                 "分片加上请求头不能超过 Nginx 的 client_max_body_size（10MB）"
             )
+        return value
+
+    @field_validator("JWT_EXPIRE_MINUTES")
+    @classmethod
+    def _check_jwt_expire_minutes(cls, value: int) -> int:
+        # 会话超时关闭时登录 token 用这个时长：0 或负数会一签发就过期，过大的值会让签发时溢出
+        if not 0 < value <= MAX_JWT_EXPIRE_MINUTES:
+            raise ValueError(f"JWT_EXPIRE_MINUTES 必须在 1 到 {MAX_JWT_EXPIRE_MINUTES}（1 年）分钟之间")
         return value
 
     @field_validator("JWT_ALGORITHM")

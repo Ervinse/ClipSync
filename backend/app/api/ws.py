@@ -5,7 +5,9 @@
 服务端校验后只回选 'clipsync.v1'，token 不出现在 URL 中，不会被 access log 记录。
 
 两种连接：
-- 登录凭证：接收属主自己的全部推送
+- 登录凭证：接收属主自己的全部推送。禁用、删除、踢人时由接口主动以 1008 断开；
+  每次心跳再确认一次用户状态与 token 版本号。token 到期（会话超时）时以 4001 断开，
+  客户端换用续期后的新 token 重连
 - 快速访问凭证（typ=qa）：只接收该访问码下内容有变化的信号（access_items_changed）；
   访问码失效、凭证到期或属主被禁用时以 1008 断开。每次心跳都重新确认一次，
   定时清理删掉过期访问码这类没有经过接口的变化，最迟一个心跳周期内也会断开
@@ -33,14 +35,16 @@ _TOKEN_PREFIX = "bearer."
 # 客户端只会发心跳，超过这个字符数的消息直接断开。单帧的字节数另由 uvicorn 的 --ws-max-size 4096 限制，
 # 超大的帧在收完之前就被拒绝，这里只处理已经收到的消息
 _MAX_MESSAGE_CHARS = 1024
+# 登录凭证到期：不是凭证被撤销，客户端可以用续期后的新 token 重连（4000～4999 为应用自定义关闭码）
+WS_CLOSE_TOKEN_EXPIRED = 4001
 
 
 @dataclass
 class _Peer:
     user_id: int  # 登录连接为用户本人，快速访问连接为访问码的属主
     quick_code: str | None = None
-    expires_at: float = 0  # 快速访问凭证的到期时间（Unix 秒）
-    token_version: int = 1  # 登录连接：握手时的 token 版本号，_still_valid 周期性核对
+    expires_at: float = 0  # 凭证的到期时间（Unix 秒，取自 exp）
+    token_version: int = 1  # 登录连接：握手时的 token 版本号，每次心跳由 _still_valid 核对
 
 
 def _extract_token(websocket: WebSocket) -> str | None:
@@ -71,7 +75,7 @@ async def _authenticate(websocket: WebSocket) -> _Peer | None:
             token_ver = 1
         if token_ver != user.token_version:
             return None
-        return _Peer(user_id=user.id, token_version=user.token_version)
+        return _Peer(user_id=user.id, expires_at=float(payload["exp"]), token_version=user.token_version)
 
     quick = parse_quick_payload(payload)
     if quick is None:
@@ -137,7 +141,10 @@ async def websocket_endpoint(websocket: WebSocket):
             except ValueError:
                 continue
             if isinstance(message, dict) and message.get("type") == "ping":
-                if peer.quick_code is not None and not await _still_valid(peer):
+                if peer.quick_code is None and time.time() >= peer.expires_at:
+                    await websocket.close(code=WS_CLOSE_TOKEN_EXPIRED)
+                    break
+                if not await _still_valid(peer):
                     await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
                     break
                 await websocket.send_text('{"type":"pong"}')

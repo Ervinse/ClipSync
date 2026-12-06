@@ -239,7 +239,7 @@ vi .env          # 至少修改 CORS_ORIGINS
 | `DB_ROOT_PASSWORD` | MySQL root 密码（用户名固定为 `root`） | 必填 |
 | `DB_NAME` / `DB_USER` / `DB_PASSWORD` | 应用使用的库名、账号、密码。`DB_USER` 不能是 `root` | `clipsync` / `clipsync` / 必填 |
 | `JWT_SECRET` | 登录令牌的签名密钥，至少 32 位且不同字符不少于 10 种。修改后所有用户需要重新登录 | 必填 |
-| `JWT_ALGORITHM` / `JWT_EXPIRE_MINUTES` | 签名算法（HS256/384/512）、令牌有效期（分钟） | `HS256` / `10080`（7 天） |
+| `JWT_ALGORITHM` / `JWT_EXPIRE_MINUTES` | 签名算法（HS256/384/512）；登录令牌有效期（分钟，1–525600），只在管理后台关闭「会话超时」时生效，开启时按后台设置的超时时长（默认 120 分钟） | `HS256` / `10080`（7 天） |
 | `CORS_ORIGINS` | 浏览器地址栏里的访问地址（协议 + 域名或 IP + 非默认端口），逗号分隔，不支持 `*` | `http://localhost` |
 | `HSTS_ENABLED` | HTTPS 生效后设为 `true`，HTTP 阶段必须为 `false` | `false` |
 | `DEFAULT_QUOTA_BYTES` | 新用户默认配额（管理后台的设置优先） | 100MB |

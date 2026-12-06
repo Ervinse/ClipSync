@@ -1,7 +1,7 @@
 """管理后台相关 Pydantic 模型"""
 from datetime import datetime
 from typing import Literal, Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from ..models import UserRole
 
@@ -27,8 +27,7 @@ class AdminUserListItem(BaseModel):
     file_count: int
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AdminUserListResponse(BaseModel):
@@ -49,17 +48,22 @@ class AdminUserDetail(BaseModel):
     clipboard_updated_at: Optional[datetime]
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # 配额上限 1TB：远小于 BIGINT 上限，避免超大值写库越界导致 500
 MAX_QUOTA_BYTES = 1024 ** 4
 
+# 会话超时时长的取值范围（分钟）：接口校验与读取库中设置共用
+SESSION_TIMEOUT_MINUTES_MIN = 1
+SESSION_TIMEOUT_MINUTES_MAX = 20160  # 14 天
+
+# 以下管理接口的整数字段用 StrictInt：JSON 的 true、1.0、"60" 一律 422，不被宽松模式收成整数
+
 
 class UpdateUserQuota(BaseModel):
     """修改用户配额"""
-    quota_bytes: int = Field(..., ge=0, le=MAX_QUOTA_BYTES, description="配额（字节，最大 1TB）")
+    quota_bytes: StrictInt = Field(..., ge=0, le=MAX_QUOTA_BYTES, description="配额（字节，最大 1TB）")
 
 
 class UpdateUserStatus(BaseModel):
@@ -79,7 +83,7 @@ MAX_INVITE_NOTE_CHARS = 100
 
 class InviteBatchCreate(BaseModel):
     """生成一批邀请码：一次生成 count 个，同一批共用一个过期时间和备注"""
-    count: int = Field(1, ge=1, le=MAX_INVITE_BATCH, description="生成数量（1–20）")
+    count: StrictInt = Field(1, ge=1, le=MAX_INVITE_BATCH, description="生成数量（1–20）")
     expires_at: Optional[datetime] = Field(None, description="过期时间（可选，空为永久有效）")
     note: str = Field("", max_length=MAX_INVITE_NOTE_CHARS, description="备注（可选，最多 100 字）")
 
@@ -153,18 +157,17 @@ class SystemSettingsResponse(BaseModel):
     session_timeout_enabled: bool
     session_timeout_minutes: int
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UpdateSystemSettings(BaseModel):
     """更新系统设置"""
-    default_quota_bytes: Optional[int] = Field(None, ge=0, le=MAX_QUOTA_BYTES, description="默认配额（字节，最大 1TB）")
+    default_quota_bytes: Optional[StrictInt] = Field(None, ge=0, le=MAX_QUOTA_BYTES, description="默认配额（字节，最大 1TB）")
     registration_enabled: Optional[bool] = Field(None, description="是否开放注册")
     show_github_link: Optional[bool] = Field(None, description="登录后侧栏是否显示 GitHub 链接")
     session_timeout_enabled: Optional[bool] = Field(None, description="是否启用会话超时自动退出")
-    session_timeout_minutes: Optional[int] = Field(
-        None, ge=1, le=20160,
+    session_timeout_minutes: Optional[StrictInt] = Field(
+        None, ge=SESSION_TIMEOUT_MINUTES_MIN, le=SESSION_TIMEOUT_MINUTES_MAX,
         description="会话超时时长（分钟，1–20160；仅 session_timeout_enabled=true 时生效）"
     )
 
@@ -182,8 +185,7 @@ class DeploymentResponse(BaseModel):
     deployed_at: datetime
     note: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DeployInfoResponse(BaseModel):
@@ -224,8 +226,7 @@ class AdminFileListItem(BaseModel):
     mime_type: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AdminFileListResponse(BaseModel):

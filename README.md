@@ -136,7 +136,7 @@ ClipSync 是一个 B/S 架构的 Web 应用。用户在任意设备的浏览器�
 | role | ENUM('USER','ADMIN','SUPERADMIN') | 角色，默认 USER（库中存枚举名大写，API 返回小写值 `user`/`admin`/`superadmin`） |
 | quota_bytes | BIGINT | 存储配额；注册与 `create_superadmin` 创建超管时都取系统设置的默认配额（缺省 100MB），上限 1TB；管理员可改普通用户的，超管可改所有人的 |
 | is_active | BOOLEAN | 是否启用（管理员可禁用普通用户，超管可禁用普通用户与管理员） |
-| token_version | INT | token 版本号，默认 1。JWT payload 写入 `ver` 字段，鉴权时与库中值比对；管理员踢出用户时递增，使其所有现存 token 立即失效（不产生额外查询，鉴权本来就要查 users 表） |
+| token_version | INT | token 版本号，默认 1。JWT payload 写入 `ver` 字段，鉴权时与库中值比对；管理员踢出用户或禁用账号时递增，使其所有现存 token 立即失效（不产生额外查询，鉴权本来就要查 users 表） |
 | created_at | DATETIME | 创建时间 |
 
 ### 5.2 invite_batches / invite_codes — 邀请码批次与邀请码
@@ -256,7 +256,7 @@ ClipSync 是一个 B/S 架构的 Web 应用。用户在任意设备的浏览器�
 | value | TEXT | 设置值（字符串） |
 | updated_at | DATETIME | 更新时间 |
 
-目前使用五个 key：`registration_enabled`（`true`/`false`，缺省视为开放）、`show_github_link`（`true`/`false`，缺省视为显示；库里是其他值按关闭处理）、`default_quota_bytes`（缺省、无法解析、为负数或超过 1TB 时回落 `.env` 的 `DEFAULT_QUOTA_BYTES`）、`session_timeout_enabled`（`true`/`false`，缺省视为启用）与 `session_timeout_minutes`（分钟数，缺省 120，范围 1–20160；`session_timeout_enabled` 关闭时登录 token 改为 7 天长效，`/auth/me` 下发的 `session_timeout_minutes` 为 0 表示禁用）。
+目前使用五个 key：`registration_enabled`（`true`/`false`，缺省视为开放）、`show_github_link`（`true`/`false`，缺省视为显示；库里是其他值按关闭处理）、`default_quota_bytes`（缺省、无法解析、为负数或超过 1TB 时回落 `.env` 的 `DEFAULT_QUOTA_BYTES`）、`session_timeout_enabled`（只有 `false` 视为关闭，缺省或其他值都按启用）与 `session_timeout_minutes`（分钟数，缺省 120，范围 1–20160，库里是无法解析或超出范围的值时按 120；`session_timeout_enabled` 关闭时登录 token 的有效期改用 `.env` 的 `JWT_EXPIRE_MINUTES`（默认 10080 分钟，即 7 天），`/auth/me` 下发的 `session_timeout_minutes` 为 0 表示禁用）。修改这两项只影响之后签发（登录、续期）的 token，已签发的 token 按原有效期到期。
 
 ### 5.10 deployments — 部署记录
 
@@ -289,8 +289,8 @@ ClipSync 是一个 B/S 架构的 Web 应用。用户在任意设备的浏览器�
 | 方法 | 路径 | 权限 | 说明 |
 |------|------|------|------|
 | POST | /api/auth/register | 公开 | 用户名（3–64 位，字母数字及 `_.-`）+ 密码（8 位以上、不超过 72 字节）+ 邀请码（不区分大小写，可不带短横线）；注册开关关闭时 403；先验邀请码（无效、已用、过期均 400），邀请码有效后才检查用户名是否被占用（400，邀请码不消耗），所以没有有效邀请码的人无法探测用户名是否存在；新用户配额取系统设置的默认配额；成功返回 201 与 JWT |
-| POST | /api/auth/login | 公开 | 返回 JWT；用户不存在与密码错误返回同样的 401，耗时一致；密码正确但账号被禁用返回 403「用户已被禁用」；token 有效期按系统设置的会话超时时长签发，超时禁用时改为 7 天 |
-| POST | /api/auth/refresh | 登录 | 用当前有效 token 换取新 token（有效期重新计算）；token 版本不一致返回 401；限流 30 次/分钟 |
+| POST | /api/auth/login | 公开 | 返回 JWT；用户不存在与密码错误返回同样的 401，耗时一致；密码正确但账号被禁用返回 403「用户已被禁用」；token 有效期按系统设置的会话超时时长签发，超时关闭时按 `JWT_EXPIRE_MINUTES`（默认 7 天）；token 带 `ver`（版本号）与 `auth_time`（输入密码登录的时间，Unix 秒） |
+| POST | /api/auth/refresh | 登录 | 用当前有效 token 换取新 token（有效期重新计算，`ver` 与 `auth_time` 沿用）；从输入密码登录起超过 30 天拒绝续期（401「登录已超过 30 天，请重新登录」），没有 `auth_time` 的 token 按签发时间 `iat` 起算；token 版本不一致返回 401，账号被禁用返回 403；限流 30 次/分钟 |
 | GET | /api/auth/me | 登录 | 当前用户信息（含 role、配额、已用空间 `used_bytes`、上传中占用 `reserved_bytes`，以及站点显示开关 `show_github_link`；还下发 `session_timeout_minutes`：普通用户读不了 `/api/admin/settings`，前端靠此字段驱动超时检测，0 表示禁用）；账号被禁用时 403 并带响应头 `X-Auth-Error: disabled` |
 
 ### 6.2 云剪切板 `api/clipboard.py`
@@ -351,8 +351,8 @@ ClipSync 是一个 B/S 架构的 Web 应用。用户在任意设备的浏览器�
 | GET | /api/admin/users | admin+ | 用户列表，分页 `skip`/`limit`（≤100），含配额、已用空间、文件数 |
 | GET | /api/admin/users/{id} | admin+ | 用户详情（元数据，含剪贴板更新时间，不含内容） |
 | PATCH | /api/admin/users/{id}/quota | admin+ | 修改配额 `{quota_bytes}`（0 到 1TB），给目标用户广播 `quota_updated`；admin 只能改普通用户的（其他返回 403） |
-| PATCH | /api/admin/users/{id}/status | admin+ | 启用/禁用 `{is_active}`；禁用时立即断开其 WebSocket；admin 只能操作普通用户（403）；不能操作自己（400）或其他 superadmin（403） |
-| POST | /api/admin/users/{id}/kick | admin+ | 强制踢出：目标用户 `token_version` +1，其所有现存 JWT 立即失效（下一个请求 401），同时断开其 WebSocket；账号不受影响，重新登录即可；admin 只能踢普通用户（403），不能踢自己（400）或其他 superadmin（403）；用户不存在 404；返回 204 |
+| PATCH | /api/admin/users/{id}/status | admin+ | 启用/禁用 `{is_active}`；禁用时 `token_version` +1 并立即断开其 WebSocket，重新启用后须重新登录；admin 只能操作普通用户（403）；不能操作自己（400）或其他 superadmin（403） |
+| POST | /api/admin/users/{id}/kick | admin+ | 踢出：目标用户 `token_version` +1，其所有现存登录 token 立即失效（下一个请求 401），同时断开其 WebSocket；账号不受影响，重新登录即可；快速访问凭证不受影响（凭其访问码打开的快速访问页实时连接会断开，刷新页面后仍可使用），要切断快速访问须由属主清除访问码，或禁用该账号；admin 只能踢普通用户（403），不能踢自己（400）或其他 superadmin（403）；用户不存在 404；返回 204 |
 | PATCH | /api/admin/users/{id}/role | **superadmin** | 修改角色 `{role}`，只接受 `user` / `admin`（其他 422）；不能改自己（400）或 superadmin（403）；给目标用户广播 `role_updated` |
 | DELETE | /api/admin/users/{id} | **superadmin** | 删除用户及其全部数据并断开其 WebSocket；不能删除自己（400）或其他 superadmin（403） |
 | GET | /api/admin/users/{id}/clipboard | **superadmin** | 只读查看该用户云剪切板当前文本，格式同 `GET /api/clipboard`；记日志 |
@@ -389,7 +389,8 @@ ClipSync 是一个 B/S 架构的 Web 应用。用户在任意设备的浏览器�
 - **连接**：`/ws`，token 经子协议 `Sec-WebSocket-Protocol: clipsync.v1, bearer.<JWT>` 传递（不放 URL，避免进 access log）→ 校验签名、过期、token_version 一致、用户存在且未禁用 → 服务端只回选 `clipsync.v1` → 加入集合。
 - **握手被拒**：token 无效、用户不存在或被禁用时，服务端在 accept 之前关闭连接，浏览器只能看到 **1006**（与服务器不可达无法区分）。连接登记之后服务端再确认一次用户仍启用（快速访问连接确认访问码仍有效），不通过就以 1008 断开，这样握手校验与登记之间恰好发生的禁用 / 删除也不会留下连接。
 - **快速访问连接**：用快速访问凭证连接，握手时同样校验访问码有效；只接收 `access_items_changed`（该访问码下的内容有变化），不接收属主的其他推送。访问码被清除 / 修改或其下内容删光时服务端以 1008 断开；不经过接口的变化（定时清理清掉过期码、凭证到期）在下一次心跳时发现并断开。
-- **踢下线**：已连接的用户被禁用、删除或被强制踢出（`/admin/users/{id}/kick`）时，服务端以 **1008** 主动关闭其全部连接（含凭其访问码进入的快速访问页）；每个连接最多等 5 秒，网络卡住的终端不会拖住禁用 / 删除 / 踢出请求。
+- **被断开**：已连接的用户被禁用、删除或被踢出（`/admin/users/{id}/kick`）时，服务端以 **1008** 主动关闭其全部连接（含凭其访问码进入的快速访问页）；每个连接最多等 5 秒，网络卡住的终端不会拖住禁用 / 删除 / 踢出请求。
+- **token 到期**：登录连接每次心跳都再确认用户仍启用、token 版本号一致；token 已过期（会话超时）时以 **4001** 关闭，客户端用续期后的新 token 重连。
 - **单进程**：连接表与限流计数都在进程内存中，后端必须单 worker 运行。
 - **断开**：从集合移除，空则删 key。
 - **广播**：`broadcast_to_user(user_id, message)`，发给该用户的**全部连接（含触发变更的终端）**，并发发送，单个连接超时 5 秒；发送失败或超时的连接会被移出集合并由服务端关闭（关闭后前端重连并补拉；只移出不关闭的话，接收循环仍会回心跳，客户端不会察觉连接已失效）。网络卡住的终端不会拖慢触发广播的 HTTP 请求。
@@ -594,7 +595,7 @@ const ws = new WebSocket(`${proto}//${location.host}/ws`, ['clipsync.v1', `beare
 |----|------|
 | 传输加密 | HTTP（测试 / 可信内网）与 HTTPS（正式使用）可切换，HTTP 下全部内容明文传输（第 11、17 节）。 |
 | 密码存储 | bcrypt 哈希，绝不存明文，不在日志/响应回显。 |
-| 认证 | JWT，必须带 `exp`（默认 7 天），只允许 HS 系列算法；`JWT_SECRET` 少于 32 位、不同字符少于 10 种或为示例值时后端拒绝启动；每次请求回库校验用户存在且未禁用。 |
+| 认证 | JWT，必须带 `exp`（会话超时开启时为设置的时长，默认 120 分钟；关闭时为 `JWT_EXPIRE_MINUTES`，默认 7 天），从输入密码登录起最多续期 30 天，只允许 HS 系列算法；`JWT_SECRET` 少于 32 位、不同字符少于 10 种或为示例值时后端拒绝启动；每次请求回库校验用户存在且未禁用。 |
 | 角色权限 | 三级角色后端强制校验；admin 看不到文件/文本内容、只能管理普通用户，仅 superadmin 可读他人内容（只读、记日志）与任免管理员。 |
 | 操作日志 | `main.py` 启动时调用 `core/logging_setup.py`，`app` 下各模块的 INFO 及以上日志输出到标准错误（只配置 `app` 这一支，不改第三方库的日志级别）。审计记录「超管查看用户内容」「超管下载用户文件」只含操作者 id、对象用户 id 与内容类别或文件 id，不含内容本身；另有「登记新部署」与磁盘清理失败等记录。Docker 部署用 `docker compose logs backend` 查看。 |
 | 登录爆破 | 注册、登录、快速访问接口限流（数值见第 6 节开头）；登录在用户不存在时也执行一次 bcrypt，防时序枚举。限流按真实客户端 IP，依赖 uvicorn `--proxy-headers` 信任反代传来的 `X-Forwarded-For`。 |
@@ -604,7 +605,7 @@ const ws = new WebSocket(`${proto}//${location.host}/ws`, ['clipsync.v1', `beare
 | 访问码 | 用户自定、不校验复杂度；按用户名输错锁定 + 按 IP 限流 + 可设过期 + 可随时清除且立即生效；快速访问凭证与登录凭证互不通用；前端提示用户妥善保管（第 8 节）。 |
 | 上传限制 | Nginx `client_max_body_size`；后端校验单文件上限、单分片字节数、并发会话数与配额。 |
 | 响应头 | 下载一律以 `application/octet-stream` + `attachment` 下发（不按文件扩展名推断类型，上传的 `.html`、`.svg` 不会被浏览器当页面解析），`Content-Disposition` 按 RFC 6266 编码，防头注入；全局下发 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Content-Security-Policy`（接口由后端下发 `default-src 'none'`，静态页由 Nginx 下发同源策略）；`HSTS_ENABLED=true` 时后端另下发 `Strict-Transport-Security: max-age=31536000; includeSubDomains`；Nginx `server_tokens off` 不暴露版本号。 |
-| WebSocket | token 走子协议头不进 URL；禁用/删除用户时主动断开其连接；快速访问连接只收相关信号，访问码失效即断开。 |
+| WebSocket | token 走子协议头不进 URL；禁用、删除、踢出用户时主动断开其连接，token 到期在下一次心跳时断开；快速访问连接只收相关信号，访问码失效即断开。 |
 | 错误信息 | 不把底层异常细节（路径等）返回客户端。 |
 | 邀请码 | 一次性、可过期、仅管理员生成；12 位去易混字符（约 7.9×10^17 种组合），注册接口限流。 |
 | CORS | 按 `.env` 的 `CORS_ORIGINS` 限定，不用通配。 |
@@ -867,7 +868,7 @@ pytest tests/test_auth.py::test_name    # 单个
 | `DB_PORT` | MySQL 端口 | 3306 |
 | `JWT_SECRET` | JWT 签名密钥，至少 32 位、不同字符不少于 10 种且不含示例占位片段 | 必填 |
 | `JWT_ALGORITHM` | 仅允许 HS256 / HS384 / HS512 | HS256 |
-| `JWT_EXPIRE_MINUTES` | 令牌有效期兜底值（会话超时关闭时生效，会话超时开启时由系统设置的 `session_timeout_minutes` 控制） | 10080（7 天） |
+| `JWT_EXPIRE_MINUTES` | 令牌有效期兜底值（会话超时关闭时生效，会话超时开启时由系统设置的 `session_timeout_minutes` 控制），范围 1–525600（1 年），超出时后端拒绝启动 | 10080（7 天） |
 | `HSTS_ENABLED` | 是否下发 HSTS（仅 HTTPS 下开启） | false |
 | `CORS_ORIGINS` | 允许的前端来源，逗号分隔，忽略 `*` | http://localhost:5173（`.env.example` 按开发端口写为 3000） |
 | `STORAGE_DIR` | 文件存储根目录；相对路径按启动后端时的当前目录解析（开发环境在 `backend/` 下启动） | ./storage |
