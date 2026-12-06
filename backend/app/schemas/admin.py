@@ -1,7 +1,7 @@
 """管理后台相关 Pydantic 模型"""
 from datetime import datetime
 from typing import Literal, Optional
-from pydantic import BaseModel, Field, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from ..models import UserRole
 
@@ -27,8 +27,7 @@ class AdminUserListItem(BaseModel):
     file_count: int
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AdminUserListResponse(BaseModel):
@@ -49,8 +48,7 @@ class AdminUserDetail(BaseModel):
     clipboard_updated_at: Optional[datetime]
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # 配额上限 1TB：远小于 BIGINT 上限，避免超大值写库越界导致 500
@@ -159,8 +157,7 @@ class SystemSettingsResponse(BaseModel):
     session_timeout_enabled: bool
     session_timeout_minutes: int
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UpdateSystemSettings(BaseModel):
@@ -188,8 +185,7 @@ class DeploymentResponse(BaseModel):
     deployed_at: datetime
     note: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DeployInfoResponse(BaseModel):
@@ -230,8 +226,7 @@ class AdminFileListItem(BaseModel):
     mime_type: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AdminFileListResponse(BaseModel):

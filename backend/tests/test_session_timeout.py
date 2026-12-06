@@ -8,6 +8,7 @@ from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
 from app.config import settings
+from app.core.app_settings import SESSION_TIMEOUT_MINUTES_DEFAULT
 from app.core.security import create_access_token
 from app.core.timeutil import utcnow
 from app.models import User, UserRole
@@ -17,11 +18,8 @@ from tests.helpers import add_invite, ws_connect
 
 # ===== token_version 失效 =====
 
-def test_stale_token_version_rejected(client, make_user, db):
-    """token 里的 ver 与数据库 token_version 不一致时，任意受保护接口返回 401"""
-    from app.models import User
-    from sqlalchemy import select
-
+def test_stale_token_version_rejected(client, make_user):
+    """token 里的 ver 与数据库 token_version 不一致时，受保护接口返回 401"""
     user = make_user(UserRole.USER)
 
     # 伪造一个 ver=99 的 token（数据库里是 1）
@@ -31,29 +29,22 @@ def test_stale_token_version_rejected(client, make_user, db):
     assert resp.status_code == 401
 
 
-def test_valid_token_version_accepted(client, make_user, db):
-    """ver 与数据库 token_version 一致时正常通过"""
-    from app.models import User
-
+def test_token_version_matches_or_falls_back_to_1(client, make_user):
+    """ver 与数据库 token_version 一致时通过；升级前签发、没有 ver 的 token 按版本 1 处理"""
     user = make_user(UserRole.USER)
+    assert "ver" not in jose_jwt.get_unverified_claims(user.token)
+    assert client.get("/api/auth/me", headers=user.headers).status_code == 200
+    current = create_access_token({"sub": str(user.id), "ver": 1})
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {current}"}).status_code == 200
 
-    # make_user 创建的 token 没有 ver，get_current_user 会回落到版本 1 兼容处理
-    resp = client.get("/api/auth/me", headers=user.headers)
-    assert resp.status_code == 200
 
-
-def test_login_writes_token_version(client, make_user, db):
+def test_login_writes_token_version(client, make_user):
     """登录返回的 token 里包含 ver 字段"""
-    from jose import jwt as jose_jwt
-    from app.config import settings as app_settings
-
     make_user(UserRole.USER, username="tv_user")
     resp = client.post("/api/auth/login", json={"username": "tv_user", "password": "password123"})
     assert resp.status_code == 200
     token = resp.json()["access_token"]
-    payload = jose_jwt.decode(token, app_settings.JWT_SECRET, algorithms=[app_settings.JWT_ALGORITHM])
-    assert "ver" in payload
-    assert payload["ver"] == 1
+    assert _decode(token)["ver"] == 1
 
 
 # ===== /auth/refresh =====
@@ -83,15 +74,11 @@ def test_refresh_with_stale_version_rejected(client, make_user):
 
 def test_refreshed_token_keeps_version(client, make_user):
     """刷新后的 token ver 与原始一致"""
-    from jose import jwt as jose_jwt
-    from app.config import settings as app_settings
-
     user = make_user(UserRole.USER)
     resp = client.post("/api/auth/refresh", headers=user.headers)
     assert resp.status_code == 200
     new_token = resp.json()["access_token"]
-    payload = jose_jwt.decode(new_token, app_settings.JWT_SECRET, algorithms=[app_settings.JWT_ALGORITHM])
-    assert payload["ver"] == 1
+    assert _decode(new_token)["ver"] == 1
 
 
 # ===== /admin/users/{id}/kick =====
@@ -168,9 +155,7 @@ def test_me_returns_timeout_minutes(client, make_user):
     resp = client.get("/api/auth/me", headers=user.headers)
     assert resp.status_code == 200
     data = resp.json()
-    assert "session_timeout_minutes" in data
-
-
+    assert data["session_timeout_minutes"] == SESSION_TIMEOUT_MINUTES_DEFAULT  # 未改设置时为默认值
 
 
 # ===== 踢人：WebSocket 与角色矩阵 =====
