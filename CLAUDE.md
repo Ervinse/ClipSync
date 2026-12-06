@@ -60,16 +60,19 @@
 - `deployment/personal/`：个人小白版，本机，`.git/info/exclude` 已排除整个目录
 - `deployment/agent/`：agent 任务契约，本机，`.git/info/exclude` 已排除整个目录
 
-目录内文件命名格式：`DEPLOYMENT.{系统}.v{版本}.md`
-- `{系统}`：`rocky9`、`ubuntu22`、`debian12` 等；通用版省略，直接命名 `DEPLOYMENT.md`
-- `v{版本}`：`v1.2`、`v1.3` 等；不绑定特定版本时省略
+根目录的公开手册固定为 `deployment/DEPLOYMENT.md`：发布脚本把它放进部署包，内容随代码更新，不按版本分文件。
+
+子目录里的手册按版本写，每个版本一份，旧版本的保留不改。文件名：`DEPLOYMENT[.{系统}].v{版本号}.md`
+- `{系统}`：`rocky9`、`ubuntu22`、`debian12` 等；不限系统的通用版省略这一段。
+- `v{版本号}`：完整的发布版本号，与 Git 标签、`release-notes/` 的文件名一致，如 `v1.5.0`、`v1.6.0-alpha.1`。
 
 **示例：**
 ```
-deployment/DEPLOYMENT.md                   # 公开通用手册（进 git）
-deployment/user/DEPLOYMENT.rocky9.md      # 普通用户 · Rocky 9 专版（进 git）
-deployment/user/DEPLOYMENT.rocky9.v1.2.md # 普通用户 · Rocky 9 · 1.2 版存档（进 git）
-deployment/personal/DEPLOYMENT.rocky9.md  # 个人小白版 · Rocky 9（本机）
-deployment/agent/DEPLOYMENT.md            # agent 通用契约（本机）
-deployment/agent/DEPLOYMENT.rocky9.md    # agent · Rocky 9（本机）
+deployment/DEPLOYMENT.md                          # 公开通用手册（进 git，随部署包发布）
+deployment/user/DEPLOYMENT.rocky9.v1.6.0.md       # 普通用户 · Rocky 9 · 1.6.0（进 git）
+deployment/personal/DEPLOYMENT.rocky9.v1.5.0.md   # 个人小白版 · Rocky 9 · 1.5.0（本机）
+deployment/agent/DEPLOYMENT.v1.6.0-alpha.1.md     # agent · 通用 Linux · 1.6.0-alpha.1（本机）
+deployment/agent/DEPLOYMENT.rocky9.v1.6.0-alpha.1.md  # agent · Rocky 9 · 1.6.0-alpha.1（本机）
 ```
+
+写新版本的手册：以上一版本的同类手册为底稿，先用 `git diff v<上一版>..v<新版> -- deployment/ backend/alembic/versions` 等找出部署方式的变化（compose、脚本、`.env` 项、数据库迁移、更新与回滚的步骤），在手册开头列出「相比上一版的部署差异」；没有差异也写明。
