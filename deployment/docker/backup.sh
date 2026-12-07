@@ -1,5 +1,5 @@
 #!/bin/bash
-# ClipSync 备份：数据库（mysqldump）与上传的文件（数据卷 clipsync_storage_data）
+# ClipSync 备份：数据库（mysqldump）与上传的文件（backend 容器里的 /app/storage；默认是数据卷 clipsync_storage_data，也可能是 .env 的 CLIPSYNC_STORAGE_DIR）
 #
 # 用法（root，在任意目录）：bash /opt/clipsync/backup.sh
 #   脚本会切换到自己所在的部署目录执行 docker compose，需要 db、backend 容器在运行。

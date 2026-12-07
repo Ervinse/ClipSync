@@ -12,6 +12,7 @@
 - [ ] **端口暴露**：从其他机器访问 `服务器IP:3306` 失败；只有安全组放行的 80（启用 HTTPS 后 443）可访问。
 - [ ] **SSH 隧道查询数据库**：经 SSH 隧道用只读账号 `reader` 能连上并查询。
 - [ ] **HTTPS**：有域名后，`cert.sh issue` 能在公网申请到证书；启用 `docker-compose.https.yml` 后 80 跳转 443、WebSocket 走 `wss://`；`cert.sh renew` 能续期并重新加载 Nginx。
+- [ ] **数据放到数据盘**：Rocky 9（SELinux 为 Enforcing）上按 DEPLOYMENT.md 第 6.7 节设置 `CLIPSYNC_MYSQL_DIR`、`CLIPSYNC_STORAGE_DIR`，全新部署能启动、上传下载正常；已有数据的部署复制数据后内容与文件都在，`health_check.sh` 显示数据盘使用率，`backup.sh` 备份正常。
 
 ## 2. 需要在浏览器里手动验证的行为
 

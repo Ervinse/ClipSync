@@ -6,6 +6,7 @@
 # 启用 HTTPS：在 .env 里设 COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
 
 # 项目名固定为 clipsync：网络、数据卷名（clipsync_mysql_data、clipsync_storage_data）不随所在目录名变化
+# 数据库与上传文件默认存在这两个数据卷里；.env 的 CLIPSYNC_MYSQL_DIR / CLIPSYNC_STORAGE_DIR 填了宿主机目录时改存到该目录
 name: clipsync
 
 # 容器日志上限：每个容器最多 3 个 10MB 的日志文件，长期运行也不会占满硬盘
@@ -42,8 +43,9 @@ services:
       MYSQL_DATABASE: ${DB_NAME:-clipsync}
       MYSQL_USER: ${DB_USER:-clipsync}
       MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD 未设置}
+    # CLIPSYNC_MYSQL_DIR 留空或没有这一行时用数据卷 clipsync_mysql_data；填了就用宿主机上的该目录
     volumes:
-      - mysql_data:/var/lib/mysql
+      - ${CLIPSYNC_MYSQL_DIR:-mysql_data}:/var/lib/mysql
     # 3306 只绑定宿主机 127.0.0.1：外网和局域网都连不进来，只供宿主机本机与 SSH 隧道查询数据库
     # 不要改成 "3306:3306"：Docker 发布的端口会绕过 firewalld，等于把数据库直接暴露出去
     ports:
@@ -93,8 +95,9 @@ services:
       UPLOAD_SESSION_TTL_HOURS: ${UPLOAD_SESSION_TTL_HOURS:-24}
       # 后台「系统信息」显示的版本号，与上面 image 用的标签相同
       APP_VERSION: ${CLIPSYNC_TAG:-latest}
+    # CLIPSYNC_STORAGE_DIR 留空或没有这一行时用数据卷 clipsync_storage_data；填了就用宿主机上的该目录（属主须为 999）
     volumes:
-      - storage_data:/app/storage
+      - ${CLIPSYNC_STORAGE_DIR:-storage_data}:/app/storage
     # 不对宿主机暴露 8000，只经前端容器的 Nginx 访问
     # 单 worker（WebSocket 与限流依赖进程内存）；只信任本 compose 子网发来的 X-Forwarded-For；
     # WebSocket 单帧最大 4096 字节（客户端只发心跳，超大的帧在服务端缓冲之前就被拒绝）。
@@ -135,6 +138,7 @@ services:
       # Let's Encrypt 验证文件目录（cert.sh 写入），HTTP 模式下也要挂载，申请证书时用得到
       - ./acme:/var/www/acme:ro
 
+# 默认的数据卷。改用宿主机目录后不再新建；以前建好的数据卷连同里面的旧数据保留，直到手动删除
 volumes:
   mysql_data:
     driver: local
