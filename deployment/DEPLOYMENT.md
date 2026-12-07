@@ -11,10 +11,12 @@ ClipSync 只支持 Docker Compose 部署：MySQL、后端、前端（Nginx）三
                                                                数据卷 clipsync_storage_data        数据卷 clipsync_mysql_data
 ```
 
+图中是默认的存放位置。`.env` 的 `CLIPSYNC_MYSQL_DIR`、`CLIPSYNC_STORAGE_DIR` 填了宿主机目录时，数据库和上传的文件改存到该目录（第 6.7 节）。
+
 | 服务 | 镜像 | 宿主机端口 | 数据 |
 |------|------|-----------|------|
-| db | `mysql:8.4.x`（版本号固定在 `docker-compose.yml`） | `127.0.0.1:3306`（`DB_HOST_PORT`） | 数据卷 `clipsync_mysql_data` |
-| backend | `clipsync-backend:<CLIPSYNC_TAG>` | 无 | 数据卷 `clipsync_storage_data` → `/app/storage` |
+| db | `mysql:8.4.x`（版本号固定在 `docker-compose.yml`） | `127.0.0.1:3306`（`DB_HOST_PORT`） | 默认数据卷 `clipsync_mysql_data`，或 `CLIPSYNC_MYSQL_DIR` 指定的目录 |
+| backend | `clipsync-backend:<CLIPSYNC_TAG>` | 无 | 默认数据卷 `clipsync_storage_data`，或 `CLIPSYNC_STORAGE_DIR` 指定的目录 → `/app/storage` |
 | frontend | `clipsync-frontend:<CLIPSYNC_TAG>` | `HTTP_PORT`（默认 80），启用 HTTPS 时另加 443 | 无 |
 
 - compose 项目名固定为 `clipsync`，网络和数据卷名不随部署目录的名字变化。
@@ -106,7 +108,7 @@ bash health_check.sh                # 「== 版本」一段显示部署包的 VE
   systemctl enable --now docker crond
   ```
   `docker-buildx-plugin` 只有方式 B 需要。访问 `download.docker.com` 慢时可改用国内镜像源（如 `mirrors.aliyun.com/docker-ce`）。
-- 内存 1GB 以上（MySQL 约占 400MB），磁盘按上传文件量预留，并给备份留出同样多的空间。
+- 内存 1GB 以上（MySQL 约占 400MB），磁盘按上传文件量预留，并给备份留出同样多的空间。数据默认在 Docker 的数据目录里（通常是系统盘的 `/var/lib/docker`）；服务器有单独的数据盘时，可以把数据库和上传的文件放到数据盘（第 6.7 节）。
 
 **网络与防火墙**
 
@@ -229,6 +231,8 @@ vi .env          # 至少修改 CORS_ORIGINS
 
 `.env` 里的值只用字母、数字和 `_ - . @ : / ,`：`$`、`#`、引号、空格、反斜杠在 compose 的 `.env` 里有特殊含义，会被截断或改写。
 
+要把数据库和上传的文件放到数据盘时，在第一次启动之前按第 6.7 节准备目录、填好 `.env`。
+
 ### 6.2 配置说明
 
 | 变量 | 说明 | 默认 |
@@ -248,9 +252,11 @@ vi .env          # 至少修改 CORS_ORIGINS
 | `CHUNK_SIZE` | 单个上传分片上限，不能超过 8MB（分片加请求头要小于 Nginx 的 10MB），超过时 backend 拒绝启动 | 5MB |
 | `MAX_UPLOAD_SESSIONS_PER_USER` / `UPLOAD_SESSION_TTL_HOURS` | 每用户同时上传数、未完成上传的保留小时数 | `5` / `24` |
 | `HISTORY_KEEP` | 每个用户保留的云剪切板历史条数 | `50` |
+| `CLIPSYNC_MYSQL_DIR` | 数据库存放在宿主机上的哪个目录（绝对路径，专用的空子目录），见第 6.7 节 | 留空：数据卷 `clipsync_mysql_data` |
+| `CLIPSYNC_STORAGE_DIR` | 上传的文件存放在宿主机上的哪个目录（绝对路径，专用的空子目录，属主 `999:999`），见第 6.7 节 | 留空：数据卷 `clipsync_storage_data` |
 
 - 三个必填项未设置时 `docker compose` 直接报错；`JWT_SECRET` 太短、字符过于单一或仍是示例值时 backend 拒绝启动。
-- 数据库账号只在**第一次启动**（数据卷为空）时创建。之后修改 `DB_USER`、`DB_PASSWORD`、`DB_ROOT_PASSWORD` 不会改变数据库里的账号，反而会让 backend 连不上数据库。要改密码，先在数据库里 `ALTER USER`，再同步修改 `.env`。
+- 数据库账号只在**第一次启动**（数据库目录为空）时创建。之后修改 `DB_USER`、`DB_PASSWORD`、`DB_ROOT_PASSWORD` 不会改变数据库里的账号，反而会让 backend 连不上数据库。要改密码，先在数据库里 `ALTER USER`，再同步修改 `.env`。
 - `CORS_ORIGINS` 只影响从其他网址跨域调用接口；浏览器直接访问本站时不受它影响。仍建议填写实际访问地址。
 - 修改 `.env` 后执行 `docker compose up -d`，compose 会重建配置有变化的容器。
 
@@ -294,6 +300,57 @@ bash health_check.sh
 ```
 
 检查版本、容器状态与重启次数、首页与接口、数据库连接、磁盘、最近一次备份、证书有效期。全部正常时最后显示「全部正常」。
+
+### 6.7 把数据放到数据盘
+
+默认情况下，数据库存在数据卷 `clipsync_mysql_data`，上传的文件存在数据卷 `clipsync_storage_data`，两者都在 Docker 的数据目录里（通常是系统盘的 `/var/lib/docker/volumes/<数据卷名>/_data`）。查看实际位置：
+
+```bash
+docker volume inspect clipsync_mysql_data clipsync_storage_data --format '{{.Name}} {{.Mountpoint}}'
+df -h /var/lib/docker        # 所在磁盘还剩多少空间
+```
+
+服务器有单独的数据盘（例如挂载在 `/data`）时，可以在 `.env` 里指定两者的存放目录，两项互不影响，可以只改一项：
+
+- `CLIPSYNC_MYSQL_DIR`：数据库目录，对应 db 容器里的 `/var/lib/mysql`。
+- `CLIPSYNC_STORAGE_DIR`：上传文件目录，对应 backend 容器里的 `/app/storage`。
+
+要求：
+
+- 填绝对路径，指向**专用的空子目录**，如 `/data/clipsync/mysql`。不要直接填磁盘挂载点（如 `/data`）：挂载点里通常有 `lost+found`，MySQL 会因为目录不空而无法初始化。
+- 上传文件目录的属主要改成 `999:999`（backend 容器里运行程序的账号）。数据库目录不用改，MySQL 启动时会自己调整。
+- 启用了 SELinux 的系统（Rocky / AlmaLinux / RHEL 默认启用，`getenforce` 显示 `Enforcing`）上，两个目录都要加上容器可访问的标签：`chcon -Rt container_file_t <目录>`。
+- 留空或删掉这一行，就回到默认的数据卷。
+
+**全新部署**（还没有启动过）：
+
+```bash
+mkdir -p /data/clipsync/mysql /data/clipsync/storage
+chown 999:999 /data/clipsync/storage
+chcon -Rt container_file_t /data/clipsync       # 启用了 SELinux 时执行
+vi .env      # CLIPSYNC_MYSQL_DIR=/data/clipsync/mysql  CLIPSYNC_STORAGE_DIR=/data/clipsync/storage
+docker compose up -d
+```
+
+**已有数据的部署**：只改 `.env` 会让 ClipSync 用上一个空目录，看起来像所有数据都没了（原数据仍在数据卷里，没有丢）。要先停下服务，把数据复制过去：
+
+```bash
+bash backup.sh                                   # 先备份
+docker compose down                              # 停止并删除容器；不要加 -v，加了会删除数据卷
+mkdir -p /data/clipsync/mysql /data/clipsync/storage
+cp -a "$(docker volume inspect clipsync_mysql_data --format '{{.Mountpoint}}')/." /data/clipsync/mysql/
+cp -a "$(docker volume inspect clipsync_storage_data --format '{{.Mountpoint}}')/." /data/clipsync/storage/
+chown -R 999:999 /data/clipsync/storage
+chcon -Rt container_file_t /data/clipsync       # 启用了 SELinux 时执行
+vi .env      # 填上 CLIPSYNC_MYSQL_DIR、CLIPSYNC_STORAGE_DIR
+docker compose up -d
+docker inspect clipsync-db clipsync-backend --format '{{.Name}} {{range .Mounts}}{{.Source}}{{end}}'   # 应显示新目录
+bash health_check.sh
+```
+
+用浏览器登录，确认云剪切板、文本栏目和文件都在，并下载一个文件试试。确认无误、又过了一段时间后，再删除旧数据卷释放系统盘空间：`docker volume rm clipsync_mysql_data clipsync_storage_data`。删除前再确认一次 `docker inspect` 显示的是新目录。
+
+**改回数据卷**：在 `.env` 里清空这两项，执行 `docker compose up -d`。旧数据卷还在时会直接用回旧数据卷里的数据（不包含在新目录里期间产生的变化）；要带上这期间的数据，反过来把新目录复制回数据卷的目录，步骤同上。
 ## 7. 更新
 
 更新前先备份（`bash backup.sh`）。backend 启动时会自动执行数据库迁移，迁移不会自动回退。
@@ -454,7 +511,7 @@ docker compose stop frontend                 # 停止网站访问，避免恢复
 gzip -dc /var/backups/clipsync/clipsync_db_<时间>.sql.gz \
     | docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql -u "$MYSQL_USER" "$MYSQL_DATABASE"'
 
-# 上传的文件：解压回数据卷（同名文件被覆盖；备份之后新上传的文件仍留在磁盘上占用空间，但数据库里没有记录，页面上不会显示）
+# 上传的文件：解压回上传目录（数据卷或 CLIPSYNC_STORAGE_DIR 指定的目录；同名文件被覆盖；备份之后新上传的文件仍留在磁盘上占用空间，但数据库里没有记录，页面上不会显示）
 docker compose exec -T backend sh -c 'tar -xzf - -C /app/storage' \
     < /var/backups/clipsync/clipsync_files_<时间>.tar.gz
 
@@ -467,7 +524,7 @@ bash health_check.sh
 
 1. 旧服务器：`bash backup.sh`，把最新的两个备份文件和 `.env` 复制出来。
 2. 新服务器：按第 3、4 节安装 Docker、导入镜像、解压部署包（使用与旧服务器相同或更新的版本）。
-3. 把旧的 `.env` 放到部署目录（`chmod 600 .env`）。沿用相同的 `JWT_SECRET`，用户就不用重新登录。
+3. 把旧的 `.env` 放到部署目录（`chmod 600 .env`）。沿用相同的 `JWT_SECRET`，用户就不用重新登录。`.env` 里设置了 `CLIPSYNC_MYSQL_DIR`、`CLIPSYNC_STORAGE_DIR` 时，先在新服务器上按第 6.7 节「全新部署」建好这两个目录；新服务器没有数据盘时清空这两项。
 4. `docker compose up -d`，等 `docker compose ps` 显示 db 为 healthy。
 5. 按第 10.3 节恢复数据库和文件。
 6. 按第 6.5 节安装定时任务。用了 HTTPS 的话，把域名解析改到新服务器 IP，再按第 9 节重新申请证书。
@@ -538,7 +595,7 @@ docker compose logs backend | grep 登记新部署   # 后端以新版本启动�
 docker compose restart backend            # 重启单个服务
 docker compose stop                       # 停止全部（数据保留）
 docker compose up -d                      # 启动全部 / 让 .env 的修改生效
-docker compose down                       # 删除容器和网络（数据卷保留，up -d 后恢复）
+docker compose down                       # 删除容器和网络（数据卷和数据目录保留，up -d 后恢复）
 docker compose exec backend sh            # 进入 backend 容器
 docker compose exec db sh -c 'mysql -u "$MYSQL_USER" -p "$MYSQL_DATABASE"'    # 用应用账号连接数据库
 docker system df                          # Docker 占用的磁盘
@@ -554,6 +611,9 @@ docker image prune                        # 删除没有标签的旧镜像层（
 | `docker compose down -v` | 删除数据卷：数据库和所有上传的文件 |
 | `docker volume rm clipsync_mysql_data` / `clipsync_storage_data` | 删除数据库 / 上传的文件 |
 | `docker volume prune`、`docker system prune --volumes` | 删除所有未被容器使用的数据卷，容器停止时 ClipSync 的数据卷也在其中 |
+| `rm -rf` 删除 `CLIPSYNC_MYSQL_DIR` / `CLIPSYNC_STORAGE_DIR` 指定的目录 | 删除数据库 / 上传的文件 |
+
+数据放在 `CLIPSYNC_MYSQL_DIR`、`CLIPSYNC_STORAGE_DIR` 指定的目录时，上面三条 Docker 命令删不到这些目录，但仍会删除默认数据卷（里面可能还有搬家前的旧数据）。
 
 ## 15. 故障排查
 
@@ -569,6 +629,10 @@ docker image prune                        # 删除没有标签的旧镜像层（
 | backend 反复重启，日志提示 `JWT_SECRET 过弱` | `JWT_SECRET` 少于 32 位、字符过于单一（如整串同一个字符）或含示例占位文字，用 `openssl rand -hex 32` 重新生成 |
 | backend 日志 `Access denied for user` | `.env` 的数据库密码与数据库里实际的账号不一致，常见于数据卷已存在后又修改了密码（第 6.2 节） |
 | db 一直不是 healthy | `docker compose logs db`。磁盘满、数据目录损坏、内存不足都会导致 MySQL 启动失败 |
+| db 日志 `--initialize specified but the data directory has files in it` | `CLIPSYNC_MYSQL_DIR` 指向的目录不是空的（例如直接填了磁盘挂载点，里面有 `lost+found`）。改成专用的空子目录（第 6.7 节） |
+| 改了 `CLIPSYNC_MYSQL_DIR` / `CLIPSYNC_STORAGE_DIR` 后登录不了、内容或文件都不见了 | 新目录是空的，数据还在原来的数据卷里。清空这两项再 `docker compose up -d` 就能恢复；要换位置先按第 6.7 节复制数据 |
+| 上传文件失败，backend 日志 `Permission denied`，提到 `/app/storage` | `CLIPSYNC_STORAGE_DIR` 指定的目录属主不对：`chown -R 999:999 <目录>`，再 `docker compose restart backend` |
+| 启用了 SELinux 的系统上，设置了数据目录后 db 起不来或 backend 读写 `/app/storage` 报 `Permission denied`（属主已是 999） | 目录缺少容器可访问的 SELinux 标签：`chcon -Rt container_file_t <目录>`，再 `docker compose up -d` |
 | `up -d` 报 `dependency failed to start`，提到 clipsync-backend；或 `docker compose ps` 里 backend 为 unhealthy | backend 没能在启动后 2 分钟内响应，或运行中连续约 1 分钟无响应。`docker compose logs --tail 100 backend` 查看原因：数据库迁移失败、连不上数据库、配置项不合法时 backend 会退出并反复重启，日志里有具体错误；日志是 `Can't locate revision` 时，是回滚到了比数据库更旧的版本，按第 8 节先恢复更新前的备份。Docker 不会自动重启 unhealthy 的容器：排除原因后 `docker compose up -d`；只是卡住时 `docker compose restart backend` |
 | 容器启动即退出，日志 `exec format error` | 服务器不是 x86_64 |
 | 页面能打开，但登录或操作时报错 | `docker compose logs backend` 查看具体错误 |

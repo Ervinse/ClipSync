@@ -83,7 +83,8 @@ fi
 
 echo "== 磁盘"
 docker_root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null)
-for dir in / "$docker_root" "$BACKUP_DIR"; do
+# .env 里设置了数据存放目录（放在数据盘）时一并检查；留空时数据在 Docker 数据目录里，上面已经包含
+for dir in / "$docker_root" "$BACKUP_DIR" "$(env_value CLIPSYNC_MYSQL_DIR)" "$(env_value CLIPSYNC_STORAGE_DIR)"; do
     [ -n "$dir" ] && [ -d "$dir" ] || continue
     # --output=pcent 只输出使用率一列，不受文件系统名里空格的影响
     usage=$(df --output=pcent "$dir" 2>/dev/null | tail -1 | tr -dc '0-9')

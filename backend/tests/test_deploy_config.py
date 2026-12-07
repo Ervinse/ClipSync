@@ -100,3 +100,48 @@ def test_backend_uvicorn_commands_agree_and_limit_ws_frame_size():
                        ("docker-compose.yml", compose.read_text(encoding="utf-8"))):
         assert "--forwarded-allow-ips" in text and "172.28.0.0/16" in text, name
         assert "--ws-max-size 4096" in text or '"--ws-max-size", "4096"' in text, name
+
+# ---------- 数据存放位置 ----------
+
+def test_data_dirs_default_to_named_volumes():
+    """.env 的 CLIPSYNC_MYSQL_DIR / CLIPSYNC_STORAGE_DIR 留空时用数据卷，填了用宿主机目录"""
+    compose = DOCKER_DIR / "docker-compose.yml"
+    if not compose.exists():
+        pytest.skip("没有部署目录（如在镜像内运行）")
+    text = compose.read_text(encoding="utf-8")
+    assert "- ${CLIPSYNC_MYSQL_DIR:-mysql_data}:/var/lib/mysql" in text
+    assert "- ${CLIPSYNC_STORAGE_DIR:-storage_data}:/app/storage" in text
+    # 留空时引用的数据卷必须在顶层 volumes 里声明，否则 compose 报错
+    top = text.split("\nvolumes:", 1)
+    assert len(top) == 2, "docker-compose.yml 缺少顶层 volumes"
+    assert re.search(r"^  mysql_data:", top[1], re.M)
+    assert re.search(r"^  storage_data:", top[1], re.M)
+
+
+def test_env_example_leaves_data_dirs_empty():
+    """模板里两项留空：不填就是默认数据卷"""
+    env = DOCKER_DIR / ".env.example"
+    if not env.exists():
+        pytest.skip("没有部署目录（如在镜像内运行）")
+    lines = env.read_text(encoding="utf-8").splitlines()
+    assert "CLIPSYNC_MYSQL_DIR=" in lines
+    assert "CLIPSYNC_STORAGE_DIR=" in lines
+
+
+def test_backend_user_id_is_fixed_for_host_storage_dir():
+    """上传目录放宿主机时按 999 设属主：镜像里的用户编号要固定"""
+    dockerfile = DOCKER_DIR / "Dockerfile.backend"
+    if not dockerfile.exists():
+        pytest.skip("没有部署目录（如在镜像内运行）")
+    text = dockerfile.read_text(encoding="utf-8")
+    assert "--uid 999" in text and "--gid 999" in text
+
+
+def test_health_check_covers_data_dirs():
+    script = DOCKER_DIR / "health_check.sh"
+    if not script.exists():
+        pytest.skip("没有部署目录（如在镜像内运行）")
+    text = script.read_text(encoding="utf-8")
+    assert "env_value CLIPSYNC_MYSQL_DIR" in text
+    assert "env_value CLIPSYNC_STORAGE_DIR" in text
+

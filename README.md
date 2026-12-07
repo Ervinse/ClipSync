@@ -735,8 +735,8 @@ CodeProject/
 
 | 服务 | 镜像 | 说明 |
 |------|------|------|
-| db | `mysql:8.4.x`（版本号固定在 compose 中） | 数据卷 `clipsync_mysql_data`；端口只绑定宿主机 `127.0.0.1`（宿主机端口 `DB_HOST_PORT`，默认 3306），供宿主机与 SSH 隧道查询 |
-| backend | `clipsync-backend`（`Dockerfile.backend`） | 启动时先 `alembic upgrade head`，再以**单 worker** 运行 uvicorn（WebSocket 单帧上限 4096 字节）；非 root 用户、去掉全部 capability；数据卷 `clipsync_storage_data` → `/app/storage`；不对宿主机暴露端口；健康检查每 15 秒访问 `GET /`（启动后 120 秒内的失败不计），frontend 等它通过后才启动 |
+| db | `mysql:8.4.x`（版本号固定在 compose 中） | 默认数据卷 `clipsync_mysql_data`（`.env` 的 `CLIPSYNC_MYSQL_DIR` 可改为宿主机目录）；端口只绑定宿主机 `127.0.0.1`（宿主机端口 `DB_HOST_PORT`，默认 3306），供宿主机与 SSH 隧道查询 |
+| backend | `clipsync-backend`（`Dockerfile.backend`） | 启动时先 `alembic upgrade head`，再以**单 worker** 运行 uvicorn（WebSocket 单帧上限 4096 字节）；非 root 用户、去掉全部 capability；默认数据卷 `clipsync_storage_data`（`.env` 的 `CLIPSYNC_STORAGE_DIR` 可改为宿主机目录）→ `/app/storage`；不对宿主机暴露端口；健康检查每 15 秒访问 `GET /`（启动后 120 秒内的失败不计），frontend 等它通过后才启动 |
 | frontend | `clipsync-frontend`（`Dockerfile.frontend`） | Nginx 托管 Vue 构建产物，反代 `/api`、`/ws` 到 backend；宿主机端口 `HTTP_PORT`（默认 80），HTTPS 时另映射 443；去掉全部 Linux capability，只保留 Nginx 启动需要的 `CHOWN`、`SETUID`、`SETGID`、`NET_BIND_SERVICE` |
 
 - **必须单 worker**：WebSocket 连接表与限流计数都在进程内存中，多进程会导致实时同步与限流失效。
@@ -893,7 +893,7 @@ pytest tests/test_auth.py::test_name    # 单个
 ## 18. 已知限制
 
 - **单进程**：WebSocket 连接表、限流计数与快速访问输错计数都在进程内存中（后端重启后计数清零），后端只能单 worker、单实例运行。多实例需要引入跨进程消息（如 Redis pub/sub）并改造广播层与限流存储。
-- **本地磁盘存储**：文件存在服务器本地 `STORAGE_DIR`（Docker 部署为数据卷 `clipsync_storage_data`），没有对象存储支持；`deployment/docker/backup.sh` 分别备份数据库与上传文件，备份默认与服务器在同一块硬盘上，需要定期复制到其他机器。
+- **本地磁盘存储**：文件存在服务器本地 `STORAGE_DIR`（Docker 部署默认为数据卷 `clipsync_storage_data`，可用 `.env` 的 `CLIPSYNC_STORAGE_DIR` 改到数据盘等宿主机目录），没有对象存储支持；`deployment/docker/backup.sh` 分别备份数据库与上传文件，备份默认与服务器在同一块硬盘上，需要定期复制到其他机器。
 - **限流的来源地址**：限流按 Nginx 看到的来源地址计数。服务器有公网 IPv6 时，IPv6 访客经 Docker 转发后来源都是内部网关地址；服务器前面还有 CDN 或另一层反向代理时，来源都是那一层的地址。这两种情况下全体用户共用一份额度，一个人刷满就会让其他人也收到 429。目前只在部署手册说明如何确认（DEPLOYMENT.md 第 1 节、第 15 节），尚未在真实服务器上验证，代码未改
 - **监控**：只有 `deployment/docker/health_check.sh` 的基础检查，没有接入专门的监控系统。
 - **部署平台**：只支持 x86_64 Linux 上的 Docker Compose；`build-release.ps1`、`publish-release.ps1` 只能在 Windows 上运行，其他系统用服务器源码构建（方式 B）。

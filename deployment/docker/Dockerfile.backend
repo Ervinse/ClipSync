@@ -18,10 +18,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# 以非 root 用户运行；应用代码保持 root 所有（运行时只读），只有上传目录可写
-RUN useradd --system --no-create-home clipsync \
+# 以非 root 用户运行；应用代码保持 root 所有（运行时只读），只有上传目录可写。
+# 用户和组编号固定为 999：上传文件改存宿主机目录（.env 的 CLIPSYNC_STORAGE_DIR）时，该目录要 chown 999:999
+RUN groupadd --system --gid 999 clipsync \
+    && useradd --system --uid 999 --gid 999 --no-create-home clipsync \
     && mkdir -p storage \
-    && chown clipsync storage
+    && chown clipsync:clipsync storage
 USER clipsync
 
 EXPOSE 8000
