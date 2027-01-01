@@ -85,25 +85,13 @@ def is_same_build(deployment: Deployment, build: BuildInfo) -> bool:
     )
 
 
-async def latest_deployment(db: AsyncSession) -> Deployment | None:
-    result = await db.execute(select(Deployment).order_by(Deployment.id.desc()).limit(1))
-    return result.scalar_one_or_none()
-
-
-async def current_deployment(db: AsyncSession, build: BuildInfo) -> Deployment | None:
-    """最近一条记录就是正在运行的版本时返回它；登记失败过等情况下返回 None"""
-    latest = await latest_deployment(db)
-    if latest is not None and is_same_build(latest, build):
-        return latest
-    return None
-
-
 async def record_deployment(db: AsyncSession, build: BuildInfo) -> Deployment:
     """
     后端启动时调用：运行的版本与最近一条记录不同才新增（含回滚到旧版本），同一版本重启不新增。
     单 worker 部署，启动时只有一个进程在登记，不需要处理并发
     """
-    latest = await latest_deployment(db)
+    result = await db.execute(select(Deployment).order_by(Deployment.id.desc()).limit(1))
+    latest = result.scalar_one_or_none()
     if latest is not None and is_same_build(latest, build):
         return latest
     deployment = Deployment(

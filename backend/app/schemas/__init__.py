@@ -2,7 +2,6 @@
 from .user import (
     UserCreate,
     UserLogin,
-    UserResponse,
     UserWithStats,
     Token,
 )
@@ -66,7 +65,6 @@ from .admin import (
 __all__ = [
     "UserCreate",
     "UserLogin",
-    "UserResponse",
     "UserWithStats",
     "Token",
     "ClipboardUpdate",

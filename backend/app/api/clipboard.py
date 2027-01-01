@@ -1,6 +1,6 @@
 """云剪切板路由：当前文本 + 历史版本管理"""
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select, delete, desc, func, case, literal_column
+from sqlalchemy import select, delete, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 
@@ -17,7 +17,7 @@ from ..core.ws_manager import manager
 from ..core.quick_access import notify_quick_viewers, CONTENT_GONE_DETAIL
 from ..core.timeutil import utcnow
 from ..config import settings
-from .texts import INLINE_CONTENT_BYTES, PREVIEW_CHARS, CONFLICT_DETAIL
+from .texts import content_preview_columns, PREVIEW_CHARS, CONFLICT_DETAIL
 
 router = APIRouter()
 
@@ -207,15 +207,12 @@ async def write_clipboard(
 def history_list_query(user_id: int):
     """
     某用户的历史列表查询（按时间倒序）；本人查看与超管只读查看共用。
-    在数据库里算字节数与开头：长文本不把全文读进内存（OCTET_LENGTH 按字节计，LEFT 按字符截取）。
+    在数据库里算字节数与开头：长文本不把全文读进内存。
     """
-    size = func.octet_length(ClipboardHistory.content)
     return (
         select(
             ClipboardHistory.id,
-            case((size <= INLINE_CONTENT_BYTES, ClipboardHistory.content), else_=literal_column("NULL")).label("content"),
-            func.left(ClipboardHistory.content, PREVIEW_CHARS).label("preview"),
-            size.label("size"),
+            *content_preview_columns(ClipboardHistory.content),
             ClipboardHistory.created_at,
         )
         .where(ClipboardHistory.user_id == user_id)
@@ -321,30 +318,15 @@ async def delete_clipboard_history(
     """
     删除某条历史记录。
 
-    安全红线：校验 history_id 归属于当前用户。
+    安全红线：删除条件带 user_id 归属校验；不存在、非本人或被并发先删统一返回 404。
     """
-    result = await db.execute(
-        select(ClipboardHistory).where(
+    deleted = await db.execute(
+        delete(ClipboardHistory).where(
             ClipboardHistory.id == history_id,
             ClipboardHistory.user_id == current_user.id,  # 安全红线：归属校验
         )
     )
-    history_item = result.scalar_one_or_none()
-
-    if not history_item:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="历史记录不存在或无权访问",
-        )
-
-    deleted = await db.execute(
-        delete(ClipboardHistory).where(
-            ClipboardHistory.id == history_id,
-            ClipboardHistory.user_id == current_user.id,  # 安全红线：删除条件同样带归属
-        )
-    )
     if deleted.rowcount == 0:
-        # 同时有另一个请求先删除了这条历史：不重复广播
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="历史记录不存在或无权访问")
     await db.commit()

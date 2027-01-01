@@ -67,7 +67,7 @@ from ..core.app_settings import (
 )
 from ..core.quick_access import CODED_MODELS
 from ..core.invite_code import generate_invite_code
-from ..core.deploy_info import STARTED_AT, current_build, current_deployment
+from ..core.deploy_info import STARTED_AT, current_build, is_same_build
 from .clipboard import to_clipboard_response, history_list_query, rows_to_history_list, to_history_item
 from .texts import summary_query, rows_to_summaries, to_text_response, MAX_TEXTS_PER_USER
 
@@ -816,7 +816,8 @@ async def get_deploy_info(
     )
     history = result.scalars().all()
     total = (await db.execute(select(func.count(Deployment.id)))).scalar()
-    current = await current_deployment(db, build)
+    # history 已按 id 倒序查出最新记录，直接比对首条即可
+    current = history[0] if history and is_same_build(history[0], build) else None
     return DeployInfoResponse(
         app_version=build.app_version,
         commit_sha=build.commit_sha,

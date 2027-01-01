@@ -44,17 +44,17 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return jwt.encode(to_encode, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 
 
-def get_token_version_from_payload(payload: Optional[dict]) -> Optional[int]:
-    """从 payload 取 token 版本号；缺少时返回 None（旧 token 兼容：None 视为版本 1）"""
+def get_token_version_from_payload(payload: Optional[dict]) -> int:
+    """从 payload 取 token 版本号；缺少时回落版本 1（兼容无 ver 字段的旧 token）"""
     if not payload:
-        return None
+        return 1
     ver = payload.get("ver")
     if ver is None:
-        return None
+        return 1
     try:
         return int(ver)
     except (TypeError, ValueError):
-        return None
+        return 1
 
 
 def decode_access_token(token: str) -> Optional[dict]:

@@ -27,9 +27,8 @@ from ..core.storage import (
     ensure_upload_temp_dir,
     get_upload_temp_dir,
     get_file_path,
-    generate_stored_name,
     cleanup_upload_temp,
-    is_valid_upload_id,
+    is_valid_uuid,
     delete_file as storage_delete_file,
 )
 from ..core.http_utils import content_disposition
@@ -56,7 +55,7 @@ _completing: set[str] = set()
 
 def _require_valid_upload_id(upload_id: str) -> None:
     """格式不对（含大写写法）的 upload_id 一律按会话不存在处理，不进入查库与磁盘操作"""
-    if not is_valid_upload_id(upload_id):
+    if not is_valid_uuid(upload_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SESSION_GONE_DETAIL)
 
 
@@ -320,12 +319,7 @@ async def cancel_upload(
     if upload_id in _completing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="该上传正在合并中")
 
-    result = await db.execute(
-        sql_delete(UploadSession).where(
-            UploadSession.upload_id == upload_id,
-            UploadSession.user_id == current_user.id,  # 安全红线：归属校验
-        )
-    )
+    result = await db.execute(_delete_own_session(upload_id, current_user.id))
     if result.rowcount == 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SESSION_GONE_DETAIL)
     await db.commit()
@@ -503,33 +497,30 @@ async def _complete_upload(data: UploadCompleteRequest, current_user: User, db: 
     # expire_on_commit=False：提交后 session / current_user 仍可读取；之后的查询在新事务里读到最新数据
     await db.commit()
 
-    stored_name = generate_stored_name()
+    stored_name = str(uuid.uuid4())
     final_path = (await run_in_threadpool(ensure_user_storage_dir, current_user.id)) / stored_name
+
+    async def _cleanup_failed_merge() -> None:
+        await run_in_threadpool(final_path.unlink, missing_ok=True)
+        await run_in_threadpool(cleanup_upload_temp, data.upload_id)
+        await db.execute(_delete_own_session(data.upload_id, current_user.id))
+        await db.commit()
 
     try:
         actual_size = await run_in_threadpool(_merge_chunks, temp_dir, session.total_chunks, final_path)
     except FileNotFoundError:
         # 合并途中分片目录被清理掉了（会话到期被定时清理、上传被取消、用户被删除）：会话已不在，按 404 处理
         logger.warning("合并时分片已被清理 upload_id=%s", data.upload_id)
-        await run_in_threadpool(final_path.unlink, missing_ok=True)
-        await run_in_threadpool(cleanup_upload_temp, data.upload_id)
-        await db.execute(_delete_own_session(data.upload_id, current_user.id))
-        await db.commit()
+        await _cleanup_failed_merge()
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="上传会话已取消或已过期")
     except OSError:
         logger.exception("合并分片失败 upload_id=%s", data.upload_id)
-        await run_in_threadpool(final_path.unlink, missing_ok=True)
-        await run_in_threadpool(cleanup_upload_temp, data.upload_id)
-        await db.execute(_delete_own_session(data.upload_id, current_user.id))
-        await db.commit()
+        await _cleanup_failed_merge()
         # 安全红线：不把底层异常细节（路径等）回传客户端
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="文件合并失败")
 
     async def _abort(detail: str):
-        await run_in_threadpool(final_path.unlink, missing_ok=True)
-        await run_in_threadpool(cleanup_upload_temp, data.upload_id)
-        await db.execute(_delete_own_session(data.upload_id, current_user.id))
-        await db.commit()
+        await _cleanup_failed_merge()
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=detail)
 
     try:

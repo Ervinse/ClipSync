@@ -69,11 +69,8 @@ async def _authenticate(websocket: WebSocket) -> _Peer | None:
             user = result.scalar_one_or_none()
         if user is None or not user.is_active:
             return None
-        # token_version 校验：None 表示旧格式 token，回落版本 1
-        token_ver = get_token_version_from_payload(payload)
-        if token_ver is None:
-            token_ver = 1
-        if token_ver != user.token_version:
+        # token_version 校验（缺失 ver 的旧 token 按版本 1 处理）
+        if get_token_version_from_payload(payload) != user.token_version:
             return None
         return _Peer(user_id=user.id, expires_at=float(payload["exp"]), token_version=user.token_version)
 

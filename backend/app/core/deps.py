@@ -56,11 +56,8 @@ async def get_current_user(
             headers={"X-Auth-Error": "disabled"},
         )
 
-    # token_version 校验：None 表示旧格式 token，回落到版本 1 兼容处理
-    token_ver = get_token_version_from_payload(payload)
-    if token_ver is None:
-        token_ver = 1
-    if token_ver != user.token_version:
+    # token_version 校验（缺失 ver 的旧 token 按版本 1 处理）
+    if get_token_version_from_payload(payload) != user.token_version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="会话已失效，请重新登录",

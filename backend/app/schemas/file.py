@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from ..core.http_utils import sanitize_filename
 
@@ -41,8 +41,6 @@ class FileResponse(BaseModel):
     created_at: datetime
     access_code: Optional[str] = None
     access_expires_at: Optional[datetime] = None
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 class FileListResponse(BaseModel):
