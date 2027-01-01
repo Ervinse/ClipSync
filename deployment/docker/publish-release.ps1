@@ -35,87 +35,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# 与 build-release.ps1 一致
-$Platform = "linux/amd64"
-# 正式版本只从这个分支发布
-$MainBranch = "master"
-# 部署包内容与 build-release.ps1 的 $DeployFiles 保持一致：deployment/docker 下的文件，加上 DEPLOYMENT.md 和 VERSION
-$DeployFiles = @(
-    "docker-compose.yml", "docker-compose.https.yml", "docker-compose.build.yml",
-    "nginx-docker.conf", "nginx-https.conf", "nginx-common.conf",
-    ".env.example", "backup.sh", "health_check.sh", "cert.sh",
-    "clipsync.cron", "clipsync.logrotate"
-)
+. (Join-Path $PSScriptRoot "_release-common.ps1")
+
 $Apps = @("clipsync-backend", "clipsync-frontend")
 # SemVer：主.次.修订，可带预发布后缀（如 -alpha.1）
 $PreId = '(0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)'
 $VersionPattern = '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-' + $PreId + '(\.' + $PreId + ')*)?$'
-# Windows 10 1803 起自带的 bsdtar，不依赖 Git Bash 等第三方 tar
-$Tar = Join-Path $env:SystemRoot "System32\tar.exe"
-$Utf8NoBom = New-Object System.Text.UTF8Encoding $false
-
-function Invoke-Native {
-    # PowerShell 5.1 不会因原生命令失败而停止，这里检查退出码；
-    # 执行期间临时放宽 ErrorActionPreference，避免 docker 写到 stderr 的进度信息被当成错误
-    param([string]$File, [string[]]$Arguments)
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        & $File @Arguments
-    } finally {
-        $ErrorActionPreference = $previous
-    }
-    if ($LASTEXITCODE -ne 0) {
-        throw "命令失败（退出码 $LASTEXITCODE）：$File $($Arguments -join ' ')"
-    }
-}
-
-function Get-NativeValue {
-    # 取原生命令的单行输出；命令失败时返回 $null（如标签、镜像不存在）
-    param([string]$File, [string[]]$Arguments)
-    try {
-        return ("" + (Invoke-Native $File ($Arguments + @()) 2>$null)).Trim()
-    } catch {
-        return $null
-    }
-}
-
-function Write-Step {
-    param([string]$Message)
-    Write-Host ""
-    Write-Host "==> $Message" -ForegroundColor Cyan
-}
-
-function Get-ImageFromFile {
-    # 从文件里按正则取镜像名（第一个捕获组），找不到时报错
-    param([string]$Path, [string]$Pattern, [string]$What)
-    $match = Select-String -Path $Path -Pattern $Pattern | Select-Object -First 1
-    if (-not $match) {
-        throw "没有在 $Path 里找到 $What 镜像"
-    }
-    return $match.Matches[0].Groups[1].Value
-}
-
-function Compress-Gzip {
-    # 与 build-release.ps1 相同：docker save 的 tar 压成 gzip，docker load 可以直接读取 .tar.gz
-    param([string]$Source, [string]$Destination)
-    $in = [System.IO.File]::OpenRead($Source)
-    try {
-        $out = [System.IO.File]::Create($Destination)
-        try {
-            $gzip = New-Object System.IO.Compression.GZipStream($out, [System.IO.Compression.CompressionMode]::Compress)
-            try {
-                $in.CopyTo($gzip)
-            } finally {
-                $gzip.Dispose()
-            }
-        } finally {
-            $out.Dispose()
-        }
-    } finally {
-        $in.Dispose()
-    }
-}
 
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Push-Location $ProjectRoot
@@ -156,19 +81,10 @@ try {
     Write-Host "  提交：  $Commit  $Subject"
 
     Write-Step "检查 Docker"
-    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-        throw "未找到 docker 命令：请先安装 Docker Desktop"
-    }
-    try {
-        $osType = ("" + (Invoke-Native docker @("info", "--format", "{{.OSType}}") 2>$null)).Trim()
-    } catch {
-        throw "无法连接 Docker：请先启动 Docker Desktop，等它显示 Engine running 后重试"
-    }
-    if ($osType -ne "linux") {
-        throw "Docker 当前不是 Linux 容器模式（OSType=$osType）：在 Docker Desktop 托盘菜单里选择 Switch to Linux containers"
-    }
+    Assert-DockerLinux
 
     Write-Step "核对测试过的镜像"
+    $backendBuilt = $null
     foreach ($app in $Apps) {
         $image = "${app}:$Commit"
         $id = Get-NativeValue docker @("image", "inspect", "--format", "{{.Id}}", $image)
@@ -178,12 +94,17 @@ try {
         # build-release.ps1 构建时写入的提交号，确认这个标签下确实是该提交构建的镜像。
         # 用 json 输出再解析：PowerShell 5.1 传给原生命令的参数里的双引号会被去掉，模板里不能带引号
         $labels = Get-NativeValue docker @("image", "inspect", "--format", "{{json .Config.Labels}}", $image)
+        $parsedLabels = $null
         $revision = $null
         if ($labels -and $labels -ne "null") {
-            $revision = ($labels | ConvertFrom-Json).'org.opencontainers.image.revision'
+            $parsedLabels = $labels | ConvertFrom-Json
+            $revision = $parsedLabels.'org.opencontainers.image.revision'
         }
         if ($revision -ne $Commit) {
             throw "镜像 $image 记录的提交是「$revision」，不是 $Commit：这个镜像不是由 build-release.ps1 为该提交构建的"
+        }
+        if ($app -eq "clipsync-backend" -and $parsedLabels) {
+            $backendBuilt = $parsedLabels.'org.opencontainers.image.created'
         }
         Write-Host "  $image  提交 $revision"
     }
@@ -231,16 +152,7 @@ try {
 
     Write-Step "导出镜像并压缩（需要几分钟）"
     $imagesTar = Join-Path $Work "images.tar"
-    # 与 build-release.ps1 相同：CLI 支持时用 --platform 只导出 amd64（containerd 镜像存储下需要）
-    $saveArgs = @("save", "-o", $imagesTar)
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    $saveHelp = (& docker save --help 2>&1 | Out-String)
-    $ErrorActionPreference = $previous
-    if ($saveHelp -match "--platform") {
-        $saveArgs += @("--platform", $Platform)
-    }
-    Invoke-Native docker ($saveArgs + $images)
+    Save-DockerImages -Images $images -Destination $imagesTar
     # 镜像 ID 取自导出包的 manifest.json（镜像配置的摘要）：服务器上 docker images 显示的 IMAGE ID 就是它。
     # 本机启用 containerd 镜像存储时 docker images 显示的是另一种摘要，与服务器对不上，不用于核对
     Invoke-Native $Tar @("-xf", $imagesTar, "-C", $Work, "manifest.json")
@@ -270,22 +182,16 @@ try {
     $envText = $tagLine.Replace($envText, "CLIPSYNC_TAG=$Version")
     [System.IO.File]::WriteAllText($envPath, $envText, $Utf8NoBom)
     # VERSION：在 build-release.ps1 的字段上增加 version= 与 published=；
-    # latest=no 表示这个发布包里的镜像不带 latest 标签，built= 取镜像的构建时间
-    # built= 与测试包的 VERSION、镜像里的 BUILD_INFO 是同一个时间：build-release.ps1 把它写进了镜像的 created 标签。
-    # 镜像没有这个标签时（不是由 build-release.ps1 构建的），退回用镜像创建时间换算成同样的 UTC 格式
-    $backendLabels = (Get-NativeValue docker @("image", "inspect", "--format", "{{json .Config.Labels}}", "clipsync-backend:$Commit")) | ConvertFrom-Json
-    $built = $backendLabels.'org.opencontainers.image.created'
-    if (-not $built) {
-        $created = Get-NativeValue docker @("image", "inspect", "--format", "{{.Created}}", "clipsync-backend:$Commit")
-        # Docker 的时间带 9 位小数秒，.NET 最多解析 7 位，去掉小数部分再解析
-        $built = ([DateTimeOffset]::Parse(($created -replace '\.\d+', ''))).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [System.Globalization.CultureInfo]::InvariantCulture)
+    # latest=no 表示这个发布包里的镜像不带 latest 标签，built= 复用首次核对后端镜像时读取的 created 标签
+    if (-not $backendBuilt) {
+        throw "镜像 clipsync-backend:$Commit 缺少 org.opencontainers.image.created 标签，无法确定构建时间"
     }
     $versionText = @(
         "version=$Version",
         "commit=$Commit",
         "branch=$MainBranch",
         "latest=no",
-        "built=$built",
+        "built=$backendBuilt",
         "published=$((Get-Date).ToString('yyyy-MM-dd HH:mm:ss zzz'))"
     ) -join "`n"
     [System.IO.File]::WriteAllText((Join-Path $Deploy "VERSION"), "$versionText`n", $Utf8NoBom)
