@@ -419,11 +419,8 @@ ClipSync 是一个 B/S 架构的 Web 应用。用户在任意设备的浏览器�
 | `quota_updated` | 管理员或超管修改该用户配额 | 布局刷新侧栏配额 |
 | `role_updated` | 超管修改该用户角色 | 布局重取 `/auth/me`，侧栏的管理后台入口随之出现或消失；被取消管理员时正在后台页则转到云剪切板 |
 
-- 页面级监听在挂载时注册、卸载时清理；各页面同时订阅 `open`，连接（重新）建立后补拉一次，断线期间的变更不会漏掉。
-- 心跳：客户端每 30 秒发 `{"type":"ping"}`，服务端回 `{"type":"pong"}`；单条消息超过 1024 个字符时服务端以 1009 断开；uvicorn 以 `--ws-max-size 4096` 限制单帧大小，更大的帧在服务端缓冲之前就被拒绝。心跳只在连接打开时发送，离线时不排队。客户端发出 ping 后 10 秒内没收到任何消息，就认为连接已半断并重建。
-- 前端重连：指数退避（1s、2s、4s…，最长 30s），不限次数；网络恢复（`online`）或页面回到前台时立即重试（已断开的直接重连；看起来仍连着的先探测一次，没有回应就重建）。收到 1008 时停止重连并登出。连接从未打开就关闭（多为握手被拒的 1006）时，前端调一次 `/api/auth/me` 确认会话：401 / 禁用 403 则登出、不再重连，其他情况继续退避重连。登出时主动断开，不会自动重连。
-- 重连只使用本标签页内存中的 token，不读 localStorage。续期（`/api/auth/refresh`）后新 token 交给 WS 管理器，不断开现有连接，之后的重连用新 token；其他标签页续期写入 localStorage 时，同一账号的标签页只换上新 token；其他标签页登录、登出或换账号时，本页整页重载。
-- 快速访问页用单独的 WebSocket 实例（`stores/quick.js` 的 `quickWs`），重连规则相同；收到 1008 时提示访问码已失效。
+- 心跳与消息上限：客户端每 30 秒发 `{"type":"ping"}`，服务端回 `{"type":"pong"}`；单条消息超过 1024 个字符时服务端以 1009 断开；uvicorn 以 `--ws-max-size 4096` 限制单帧大小。
+- 前端监听注册、断线补拉、指数退避重连、1008/1006 鉴权确认、跨标签页 token 同步及快速访问 `quickWs` 细节见 [frontend/README.md](frontend/README.md)「WebSocket 连接」。
 
 ### WebSocket 协议自适应（HTTP/HTTPS 通用）
 
@@ -473,26 +470,18 @@ const ws = new WebSocket(`${proto}//${location.host}/ws`, ['clipsync.v1', `beare
 
 ## 9. 管理后台面板
 
-面向 admin / superadmin 的前端区域：`/admin` 路由，单个页面 `views/Admin.vue`，路由守卫校验 role。
+面向 admin / superadmin 的前端区域：`/admin` 路由，主页面 `views/Admin.vue`（邀请码页签拆分在 `components/AdminInvitesTab.vue`，超管只读内容弹窗在 `components/UserContentDialog.vue`），路由守卫校验 role。各页签的完整界面交互见 [frontend/README.md](frontend/README.md)「管理后台」。
 
 ### 页面结构（6 个 tab）
 
 ```
 /admin
-├── 概览      # 用户总数、活跃用户、文件总数、总存储、访问码总数、有效访问码（口径见 6.6 的 stats）
-├── 用户      # 分页列表；按钮按权限显示：admin 只在普通用户行看到改配额、启用禁用、踢出；
-│             #   超管另有查看文本内容（只读弹窗：云剪切板、剪切板历史、文本栏目，长内容点开取全文）、
-│             #   普通用户与管理员行有启用禁用、踢出、设为管理员 / 取消管理员、删除；superadmin 行没有这些按钮
-├── 邀请码    # 生成一批（数量 1–20 + 有效天数，0 为永久，可点 7 天 / 14 天 / 30 天 / 90 天 / 半年 / 一年 / 永久快捷填入 + 选填备注）→ 生成结果页（复制邀请码 / 复制邀请信息）；
-│             #   按批次列出：备注、生成时间、生成人、个数、有效期概要、可用 / 已过期 / 已使用各几个，只有 1 个码的批次直接显示码；
-│             #   每批可复制邀请信息（只含可用的码）、改备注、删除其中未使用的码；点开看每个码：状态、使用者、复制、
-│             #   修改有效期（单个或勾选批量，可跨批次）、删除；已使用的不能勾选、改有效期或删除；
-│             #   搜索（备注、生成人、邀请码，邀请码不分大小写、可不带短横线，命中的批次自动展开并高亮该码）
-│             #   与状态筛选（全部 / 有可用的 / 有已过期的 / 已用完，按批次判断），都在前端完成
-├── 文件      # 全站文件【元数据】分页列表（admin 与 superadmin 均可见）；超管每行有下载按钮（带进度，与文件页共用下载逻辑）
-├── 设置      # 开放注册、显示 GitHub 链接、新用户默认配额、会话超时开关与时长：admin 与 superadmin 均可保存
-└── 系统信息  # 版本、提交号、分支、构建时间、部署时间、本次启动时间、已运行时长（页面上每 30 秒更新）；
-              #   部署记录列表（版本、提交号、部署时间、备注，当前运行的标「当前」）：admin 只能看，超管每行可改备注
+├── 概览      # 6 项全站统计卡（口径见 6.6 的 stats）
+├── 用户      # 分页列表；按第 4 节角色边界显示配额、启停、踢出、角色任免、删除与超管只读内容查看
+├── 邀请码    # 按批次生成（1–20 个、有效期与备注）、结果页复制、按批次筛选/搜索、批量改有效期与删除未使用码
+├── 文件      # 全站文件【元数据】分页列表（admin+ 可见）；仅 superadmin 有带进度的下载按钮
+├── 设置      # 开放注册、显示 GitHub 链接、新用户默认配额、会话超时开关与时长（admin+ 可保存）
+└── 系统信息  # 运行版本、提交号、分支、构建/部署/启动时间与运行时长；部署记录表（仅 superadmin 可改备注）
 ```
 
 **未实现**：全站访问码管理。
@@ -510,12 +499,12 @@ const ws = new WebSocket(`${proto}//${location.host}/ws`, ['clipsync.v1', `beare
 
 ### 邀请信息
 
-生成结果页的「复制邀请信息」复制一段可以直接发出去的文字，格式写在 `Admin.vue` 的 `buildInviteMessage`：标题 `ClipSync · 注册邀请`，标签统一三个字（邀请码、有效期），只用空行分组，不加装饰符号。只有一个码时末行是带 `?code=` 的注册链接，注册页打开后自动填好邀请码；多个码时逐行列出，末行是不带码的注册链接。链接取打开管理页时浏览器里的地址（`window.location.origin`），用局域网地址打开管理页时复制出的也是局域网地址。「复制邀请码」只复制码，每行一个。批次列表里的「复制邀请信息」用同一个格式，但只放这批里还能用的码（已使用、已过期的不放）；这些码的有效期各不相同时，有效期一行写最早的那个。
+生成结果页的「复制邀请信息」复制一段可直接发出的纯文本：标题 `ClipSync · 注册邀请`，标签统一三个字（邀请码、有效期），只用空行分组，不加装饰符号。单个码时末行是带 `?code=` 的注册链接（打开后自动填好邀请码）；多个码时逐行列出，末行是不带码的注册链接。链接域名取打开管理页时的 `window.location.origin`。「复制邀请码」只复制码，每行一个。批次列表的「复制邀请信息」采用相同格式，仅包含该批当前可用的码；有效期各不相同时写最早的那个。
 
 ### 前端角色控制
 
 - 路由守卫：非 admin/superadmin 访问 `/admin` 直接重定向。
-- 组件级：用户行与文件行的按钮按当前角色和目标用户的角色渲染（规则同第 4 节），写在 `Admin.vue` 的 `canEditQuota` / `canToggleStatus` / `canKick` / `canChangeRole` / `canDeleteUser` / `canViewContent`。
+- 组件级：用户行与文件行的操作按钮按第 4 节角色矩阵决定显隐。
 - **后端才是权限的最终防线**，前端隐藏只是体验层，所有接口都做服务端角色校验。
 
 ---
@@ -651,7 +640,7 @@ CodeProject/
     │   ├── alembic/
     │   │   ├── env.py            # 迁移入口：连接串取自 app/config.py
     │   │   ├── script.py.mako    # 新迁移文件的模板
-    │   │   └── versions/         # 278c88a5f21f 初始表结构；3f1c2a9d7b4e 文本改 MEDIUMTEXT；7c2d4e6f8a1b 访问码挂到内容上、新增 texts；9e3b5d7f1a2c 邀请码批次（已有的码按创建人 + 创建时间归批）；b4d8f2a6c1e3 部署记录表；c5e9a3f7d2b1 会话超时设置与 token_version
+    │   │   └── versions/         # Alembic 迁移脚本（执行 alembic history 查看完整版本链）
     │   ├── alembic.ini
     │   ├── scripts/              # create_superadmin.py / cleanup_expired.py（定时清理，由宿主机 cron 经 docker compose exec 调用）
     │   ├── tests/                # pytest 用例：安全边界、并发、实时推送、上传下载等（使用独立库 clipsync_test）
@@ -665,44 +654,20 @@ CodeProject/
     │   └── storage/              # 上传文件落盘（STORAGE_DIR 默认 ./storage，相对启动后端时的当前目录，按文档在 backend/ 下启动；已 gitignore）
     │       ├── <user_id>/<uuid>
     │       └── tmp/<upload_id>/<chunk_index>
-    ├── frontend/
+    ├── frontend/                 # 完整文件清单与模块说明见 frontend/README.md
     │   ├── src/
-    │   │   ├── main.js
-    │   │   ├── App.vue
-    │   │   ├── style.css         # 设计变量与全局组件样式
-    │   │   ├── router/index.js   # 路由 + 登录/角色守卫
-    │   │   ├── api/              # request.js / quickRequest.js(axios 封装) + auth/clipboard/texts/files/access/quick/admin，index.js 汇总导出
-    │   │   ├── stores/           # user / clipboard / texts / files / access / quick / admin，index.js 汇总导出
-    │   │   ├── utils/
-    │   │   │   ├── websocket.js    # WS 客户端（协议自适应、重连、心跳）
-    │   │   │   ├── clipboard.js    # 复制到剪贴板（HTTP 下降级为 execCommand）
-    │   │   │   ├── format.js       # 文件大小、UTC 时间解析与格式化、相对时间、下载进度文字、UTF-8 字节数、MB 与字节互换
-    │   │   │   ├── editor.js       # 编辑框共用：保存快捷键判断与提示、放弃未保存修改确认、保存冲突选择
-    │   │   │   ├── toast.js        # 轻提示
-    │   │   │   ├── dialog.js       # 确认 / 输入 / 手动复制 / 多选一对话框
-    │   │   │   ├── textDrafts.js   # 多段文本的编辑草稿（文本页与快速访问页共用）
-    │   │   │   ├── session-timeout.js # 会话超时：空闲检测与自动续期（各标签页共享最后活动时间）
-    │   │   │   ├── unsavedDrafts.js # 登录失效时暂存未保存的修改，重新登录后提示恢复
-    │   │   │   ├── accessCode.js   # 访问码规则与过期判断
-    │   │   │   ├── theme.js        # 主题（跟随系统 / 浅色 / 深色，记在本浏览器）
-    │   │   │   ├── glass.js        # 玻璃质感（液态折射的启用判断、悬停高光跟随鼠标）
-    │   │   │   └── download.js     # Blob 交给浏览器保存、带进度的下载（文件页、管理后台、快速访问页共用）
-    │   │   ├── components/       # AuthLayout / BrandMark / ThemeToggle / ToastHost / DialogHost / TextEditorCard / AccessCodeButton / AccessCodeDialog / AdminInvitesTab / LoadingSkeleton / UserContentDialog
-    │   │   └── views/
-    │   │       ├── Login.vue / Register.vue
-    │   │       ├── Home.vue          # 登录后布局（侧边栏）
-    │   │       ├── Clipboard.vue     # 云剪切板 + 历史
-    │   │       ├── Texts.vue         # 文本栏目
-    │   │       ├── Files.vue         # 文件
-    │   │       ├── AccessCodes.vue   # 访问码总览
-    │   │       ├── Admin.vue         # 管理后台（6 个 tab）
-    │   │       └── QuickAccess.vue   # 凭「用户名@访问码」免登录进入 /quick
-    │   ├── public/               # favicon.svg、theme-init.js（渲染前设好主题，外部文件以便 CSP 禁用内联脚本）
+    │   │   ├── main.js / App.vue / style.css
+    │   │   ├── router/           # 路由与登录/角色守卫
+    │   │   ├── api/              # Axios 封装（登录 + 快速访问）与各域接口
+    │   │   ├── stores/           # Pinia 状态管理（user / clipboard / texts / files / access / quick / admin）
+    │   │   ├── utils/            # WebSocket、剪贴板、格式化、编辑草稿、会话超时、访问码、主题、玻璃质感、下载等工具
+    │   │   ├── components/       # 通用组件与弹窗（含 AdminInvitesTab、UserContentDialog）
+    │   │   └── views/            # 页面组件（Login / Register / Home / Clipboard / Texts / Files / AccessCodes / Admin / QuickAccess）
+    │   ├── public/               # favicon.svg、theme-init.js（外置主题初始化脚本，满足严格 CSP）
     │   ├── index.html
-    │   ├── README.md             # 前端说明
+    │   ├── README.md             # 前端说明（权威目录树、页面交互、会话超时、样式与 WS 细节）
     │   ├── package.json / package-lock.json
-    │   ├── .gitignore
-    │   ├── .dockerignore         # 构建镜像时排除 node_modules、dist
+    │   ├── .gitignore / .dockerignore
     │   └── vite.config.js        # 开发端口 3000，代理 /api 与 /ws 到 127.0.0.1:8000
     └── deployment/
         ├── DEPLOYMENT.md              # 部署手册（Docker Compose）
@@ -846,19 +811,7 @@ pytest tests/test_auth.py::test_name    # 单个
 
 测试使用 `.env` 中的 MySQL 账号，每次运行都会 **DROP 并重建** 独立的 `clipsync_test` 库（开发库不受影响），所以该账号需要建库、删库权限。测试会自行生成临时 `JWT_SECRET` 和临时存储目录，不依赖 `.env` 中的这两项。
 
-什么时候需要跑：
-
-| 改动内容 | 验证方式 |
-|------|------|
-| 只改文档（`*.md`）或注释 | 不跑测试，也不构建前端 |
-| `backend/` 的代码、迁移、依赖 | `pytest` |
-| `frontend/` 的代码、依赖、`vite.config.js` | `npm run build`，界面行为在浏览器里手动验证（前端没有自动化测试） |
-| `deployment/docker/*.sh` | `bash -n` 语法检查；装有 Docker 时在本机 compose 环境实际运行 |
-| `deployment/docker/build-release.ps1`、`publish-release.ps1` | 文件带 UTF-8 BOM；PowerShell 语法解析；装有 Docker Desktop 时实际运行一次 |
-| `dev-start.ps1`、`dev-start.bat` | `.ps1` 带 UTF-8 BOM、PowerShell 语法解析，`.bat` 只含 ASCII、CRLF 换行；在开发机实际运行一次 |
-| compose、Dockerfile、Nginx 配置 | `docker compose config` 校验；装有 Docker 时构建并启动一次 |
-
-尚待手动验证的行为见 [TODO.md](TODO.md)。生产镜像不包含测试代码与测试依赖，生产环境不运行测试。
+各改动范围对应的验证方式见 [CONTRIBUTING.md](CONTRIBUTING.md)「按改动范围验证」。尚待手动验证的行为见 [TODO.md](TODO.md)。生产镜像不包含测试代码与测试依赖，生产环境不运行测试。
 
 ---
 
