@@ -69,7 +69,7 @@
 | `backend/` 代码、迁移、依赖 | `pytest`（在 `backend/`） |
 | `frontend/` 代码、依赖、`vite.config.js` | `npm run build`（在 `frontend/`） |
 | `deployment/docker/*.sh` | `bash -n` 语法检查；装有 Docker 时在本机 compose 环境实际运行，否则记入 TODO.md |
-| `deployment/docker/build-release.ps1`、`publish-release.ps1` | 确认文件带 UTF-8 BOM（PowerShell 5.1 读中文需要）；PowerShell 语法解析（`[System.Management.Automation.Language.Parser]::ParseFile`，用绝对路径）；装有 Docker Desktop 时实际运行一次，否则记入 TODO.md |
+| `deployment/docker/*.ps1`（`build-release.ps1`、`publish-release.ps1`、`_release-common.ps1`） | 确认文件带 UTF-8 BOM（PowerShell 5.1 读中文需要）；PowerShell 语法解析（`[System.Management.Automation.Language.Parser]::ParseFile`，用绝对路径）；装有 Docker Desktop 时实际运行一次，否则记入 TODO.md |
 | `dev-start.ps1`、`dev-start.bat`（开发环境一键启动） | `.ps1` 带 UTF-8 BOM、PowerShell 语法解析；在开发机实际运行一次；`.bat` 只含 ASCII、CRLF 换行 |
 | compose、Dockerfile、Nginx 配置 | `docker compose config` 校验；装有 Docker 时构建并启动一次；只能在真实服务器上验证的（公网证书、cron、防火墙）记入 TODO.md |
 

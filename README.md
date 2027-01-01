@@ -720,6 +720,7 @@ CodeProject/
             ├── cert.sh                    # 用 certbot 申请 / 续期 Let's Encrypt 证书
             ├── clipsync.cron              # 宿主机定时任务模板（清理、备份、证书续期）
             ├── clipsync.logrotate         # 定时任务日志轮转
+            ├── _release-common.ps1        # build-release.ps1 与 publish-release.ps1 共享常量与辅助函数（不进部署包）
             ├── build-release.ps1          # 开发机构建镜像并打包（镜像包 + 部署包），按提交号打标签
             └── publish-release.ps1        # 测试通过的构建晋级为正式版本：追加版本号标签并生成发布包，不重新构建
 ```
