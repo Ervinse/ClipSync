@@ -32,10 +32,7 @@ onUnmounted(() => {
   filesStore.cleanupWebSocket()
 })
 
-const uploadProgress = computed(() => {
-  const progress = Object.values(filesStore.uploadProgress)
-  return progress.length > 0 ? progress[0] : null
-})
+const uploadProgress = computed(() => filesStore.activeUpload)
 
 const handleFileSelect = () => {
   uploadInput.value?.click()

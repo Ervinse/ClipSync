@@ -32,13 +32,7 @@ export const useAdminStore = defineStore('admin', {
      * 获取统计数据
      */
     async fetchStats() {
-      try {
-        const data = await api.admin.stats()
-        this.stats = data
-      } catch (error) {
-        console.error('获取统计数据失败:', error)
-        throw error
-      }
+      this.stats = await api.admin.stats()
     },
 
     /**
@@ -52,7 +46,6 @@ export const useAdminStore = defineStore('admin', {
         data = await api.admin.users.list(skip, PAGE_SIZE)
       } catch (error) {
         if (seq !== usersSeq) return
-        console.error('获取用户列表失败:', error)
         throw error
       }
       if (seq !== usersSeq) return
@@ -77,12 +70,7 @@ export const useAdminStore = defineStore('admin', {
      * 更新用户配额
      */
     async updateUserQuota(userId, quotaBytes) {
-      try {
-        await api.admin.users.updateQuota(userId, quotaBytes)
-      } catch (error) {
-        console.error('更新配额失败:', error)
-        throw error
-      }
+      await api.admin.users.updateQuota(userId, quotaBytes)
       await this.fetchUsers().catch(() => {})
     },
 
@@ -90,37 +78,15 @@ export const useAdminStore = defineStore('admin', {
      * 更新用户状态
      */
     async updateUserStatus(userId, isActive) {
-      try {
-        await api.admin.users.updateStatus(userId, isActive)
-      } catch (error) {
-        console.error('更新用户状态失败:', error)
-        throw error
-      }
+      await api.admin.users.updateStatus(userId, isActive)
       await this._refreshAfterUserChange()
-    },
-
-    /**
-     * 强制踢出用户：递增其 token_version，所有现存 token 立即失效
-     */
-    async kickUser(userId) {
-      try {
-        await api.admin.users.kick(userId)
-      } catch (error) {
-        console.error('踢出用户失败:', error)
-        throw error
-      }
     },
 
     /**
      * 修改用户角色（仅超管；role 为 'user' 或 'admin'）
      */
     async updateUserRole(userId, role) {
-      try {
-        await api.admin.users.updateRole(userId, role)
-      } catch (error) {
-        console.error('修改角色失败:', error)
-        throw error
-      }
+      await api.admin.users.updateRole(userId, role)
       await this.fetchUsers().catch(() => {})
     },
 
@@ -128,12 +94,7 @@ export const useAdminStore = defineStore('admin', {
      * 删除用户
      */
     async deleteUser(userId) {
-      try {
-        await api.admin.users.delete(userId)
-      } catch (error) {
-        console.error('删除用户失败:', error)
-        throw error
-      }
+      await api.admin.users.delete(userId)
       await this._refreshAfterUserChange()
     },
 
@@ -141,13 +102,8 @@ export const useAdminStore = defineStore('admin', {
      * 获取邀请码批次列表（每批带其中全部邀请码）
      */
     async fetchInviteBatches() {
-      try {
-        const data = await api.admin.inviteBatches.list()
-        this.inviteBatches = data?.items || []
-      } catch (error) {
-        console.error('获取邀请码列表失败:', error)
-        throw error
-      }
+      const data = await api.admin.inviteBatches.list()
+      this.inviteBatches = data?.items || []
     },
 
     /**
@@ -155,13 +111,7 @@ export const useAdminStore = defineStore('admin', {
      * 列表刷新失败不影响已生成的结果
      */
     async createInviteBatch(data) {
-      let batch
-      try {
-        batch = await api.admin.inviteBatches.create(data)
-      } catch (error) {
-        console.error('创建邀请码失败:', error)
-        throw error
-      }
+      const batch = await api.admin.inviteBatches.create(data)
       await this.fetchInviteBatches().catch(() => {})
       return batch
     },
@@ -170,13 +120,7 @@ export const useAdminStore = defineStore('admin', {
      * 修改批次备注（空字符串为清空）
      */
     async updateInviteBatchNote(batchId, note) {
-      let batch
-      try {
-        batch = await api.admin.inviteBatches.updateNote(batchId, note)
-      } catch (error) {
-        console.error('修改备注失败:', error)
-        throw error
-      }
+      const batch = await api.admin.inviteBatches.updateNote(batchId, note)
       this.inviteBatches = this.inviteBatches.map((b) => (b.id === batchId ? batch : b))
     },
 
@@ -184,13 +128,7 @@ export const useAdminStore = defineStore('admin', {
      * 删除批次里所有未使用的邀请码，返回 { deleted, batch_deleted }
      */
     async deleteUnusedInBatch(batchId) {
-      let result
-      try {
-        result = await api.admin.inviteBatches.deleteUnused(batchId)
-      } catch (error) {
-        console.error('删除邀请码失败:', error)
-        throw error
-      }
+      const result = await api.admin.inviteBatches.deleteUnused(batchId)
       await this.fetchInviteBatches().catch(() => {})
       return result
     },
@@ -199,12 +137,7 @@ export const useAdminStore = defineStore('admin', {
      * 批量修改邀请码有效期（expiresAt 为 null 表示永久有效）
      */
     async updateInviteExpiry(ids, expiresAt) {
-      try {
-        await api.admin.inviteCodes.updateExpiry(ids, expiresAt)
-      } catch (error) {
-        console.error('修改邀请码有效期失败:', error)
-        throw error
-      }
+      await api.admin.inviteCodes.updateExpiry(ids, expiresAt)
       await this.fetchInviteBatches().catch(() => {})
     },
 
@@ -212,12 +145,7 @@ export const useAdminStore = defineStore('admin', {
      * 删除单个邀请码；批次删空时后端会一起删除批次，这里同步去掉
      */
     async deleteInviteCode(id) {
-      try {
-        await api.admin.inviteCodes.delete(id)
-      } catch (error) {
-        console.error('删除邀请码失败:', error)
-        throw error
-      }
+      await api.admin.inviteCodes.delete(id)
       this.inviteBatches = this.inviteBatches
         .map((b) => ({ ...b, codes: b.codes.filter((c) => c.id !== id) }))
         .filter((b) => b.codes.length > 0)
@@ -227,52 +155,30 @@ export const useAdminStore = defineStore('admin', {
      * 获取系统设置
      */
     async fetchSettings() {
-      try {
-        const data = await api.admin.settings.get()
-        this.settings = data
-      } catch (error) {
-        console.error('获取系统设置失败:', error)
-        throw error
-      }
+      this.settings = await api.admin.settings.get()
     },
 
     /**
      * 更新系统设置
      */
     async updateSettings(data) {
-      try {
-        await api.admin.settings.update(data)
-        await this.fetchSettings()
-      } catch (error) {
-        console.error('更新系统设置失败:', error)
-        throw error
-      }
+      await api.admin.settings.update(data)
+      await this.fetchSettings()
     },
 
     /**
      * 获取系统信息（运行的版本与部署记录）
      */
     async fetchDeployInfo() {
-      try {
-        this.deployInfo = await api.admin.deployInfo()
-        this.deployInfoFetchedAt = Date.now()
-      } catch (error) {
-        console.error('获取系统信息失败:', error)
-        throw error
-      }
+      this.deployInfo = await api.admin.deployInfo()
+      this.deployInfoFetchedAt = Date.now()
     },
 
     /**
      * 修改部署记录的备注（仅超管）；空字符串表示清除
      */
     async updateDeploymentNote(id, note) {
-      let record
-      try {
-        record = await api.admin.deployments.updateNote(id, note)
-      } catch (error) {
-        console.error('修改部署备注失败:', error)
-        throw error
-      }
+      const record = await api.admin.deployments.updateNote(id, note)
       if (!this.deployInfo) return
       const replace = (item) => (item.id === id ? record : item)
       this.deployInfo = {
@@ -292,7 +198,6 @@ export const useAdminStore = defineStore('admin', {
         data = await api.admin.files.list(skip, PAGE_SIZE)
       } catch (error) {
         if (seq !== filesSeq) return
-        console.error('获取文件列表失败:', error)
         throw error
       }
       if (seq !== filesSeq) return

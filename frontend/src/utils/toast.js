@@ -23,14 +23,13 @@ function push(type, message, duration) {
   toastState.items.push({ id, type, message })
   if (toastState.items.length > MAX_ITEMS) toastState.items.shift()
   setTimeout(() => dismissToast(id), duration)
-  return id
 }
 
 const toast = {
-  success: (message, duration = 2500) => push('success', message, duration),
-  info: (message, duration = 2500) => push('info', message, duration),
+  success: (message) => push('success', message, 2500),
+  info: (message) => push('info', message, 2500),
   // 错误信息通常更长，多留一会儿
-  error: (message, duration = 4500) => push('error', message, duration),
+  error: (message) => push('error', message, 4500),
 }
 
 export default toast

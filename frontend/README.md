@@ -86,16 +86,16 @@ src/
 │   ├── TextEditorCard.vue # 一段文本的编辑卡片（文本页与快速访问页共用）
 │   ├── AccessCodeButton.vue # 条目旁的访问码按钮
 │   ├── AccessCodeDialog.vue # 设置 / 修改 / 清除访问码的弹窗
+│   ├── AdminInvitesTab.vue # 管理后台邀请码管理（批次列表、搜索筛选与创建/结果弹窗）
 │   ├── UserContentDialog.vue # 超管只读查看某个用户的文本内容（管理后台用）
 │   └── LoadingSkeleton.vue # 列表加载中的骨架屏（文本、文件、访问码、快速访问页共用）
 ├── utils/          # 工具函数
 │   ├── websocket.js # WebSocket 管理器
 │   ├── clipboard.js # 复制到剪贴板（HTTP 下降级为 execCommand）；copyText 带成功提示，失败时弹手动复制对话框
 │   ├── format.js    # 文件大小、UTC 时间解析（parseUtc）与格式化、相对时间（formatRelative）、下载进度文字、UTF-8 字节数、MB 与字节互换
-│   ├── editor.js    # 编辑框共用：保存快捷键（isSaveShortcut、SAVE_KEY_HINT）、放弃未保存修改的确认（confirmDiscardChanges）
+│   ├── editor.js    # 编辑框共用：保存快捷键（isSaveShortcut、SAVE_KEY_HINT）、放弃未保存修改的确认（confirmDiscardChanges）、保存冲突选择（askConflict）
 │   ├── toast.js     # 轻提示：toast.success / error / info
 │   ├── dialog.js    # 对话框：confirmDialog / promptDialog / copyDialog / choiceDialog
-│   ├── conflict.js  # 保存冲突（409）时的选择对话框
 │   ├── textDrafts.js # 多段文本的编辑草稿（文本页与快速访问页共用）
 │   ├── session-timeout.js # 会话超时：空闲检测与自动续期（见「会话超时」）
 │   ├── unsavedDrafts.js # 登录失效时把未保存的修改暂存到 sessionStorage，同一账号重新登录后提示恢复

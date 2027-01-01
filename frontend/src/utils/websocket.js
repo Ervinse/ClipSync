@@ -101,14 +101,9 @@ export class WebSocketManager {
       }
       if (data.type === 'pong') return
 
-      this.emit('message', data)
       if (data.type) {
         this.emit(data.type, data.data)
       }
-    }
-
-    ws.onerror = (error) => {
-      this.emit('error', error)
     }
 
     ws.onclose = (event) => {
@@ -117,7 +112,6 @@ export class WebSocketManager {
       this.ws = null
       this.isConnected = false
       this.stopHeartbeat()
-      this.emit('close', event)
 
       if (this.manualClose) return
       if (event.code === POLICY_VIOLATION) {
@@ -234,7 +228,6 @@ export class WebSocketManager {
       // 先解绑回调，旧连接关闭时不会再触发重连或停掉新连接的心跳
       ws.onopen = null
       ws.onmessage = null
-      ws.onerror = null
       ws.onclose = null
       try {
         ws.close()
@@ -270,12 +263,7 @@ export class WebSocketManager {
    */
   off(event, callback) {
     if (!this.listeners[event]) return
-
-    if (callback) {
-      this.listeners[event] = this.listeners[event].filter(cb => cb !== callback)
-    } else {
-      delete this.listeners[event]
-    }
+    this.listeners[event] = this.listeners[event].filter(cb => cb !== callback)
   }
 
   /**

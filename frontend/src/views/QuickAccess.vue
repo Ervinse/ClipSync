@@ -33,7 +33,7 @@ const items = ref({ clipboard: null, texts: [], files: [] })
 // 访问码失效前的完整访问码，失效后仍显示在页头
 const fullCode = ref(quickStore.fullCode)
 
-const { drafts, isDirty, hasDirty, sync, loadFull, save } = createTextDrafts({
+const { drafts, hasDirty, sync, loadFull, save } = createTextDrafts({
   fetchFull: (key) => (key === CLIP ? api.quick.getClipboard() : api.quick.getText(key)),
   saveItem: (key, data) => (key === CLIP
     ? api.quick.updateClipboard(data.content, data.base_version)
@@ -197,14 +197,14 @@ const handleDownload = async (file) => {
             @save="save(CLIP)"
             @load-full="loadFull(CLIP)"
           >
-            <template #actions>
+            <template #actions="{ dirty }">
               <button class="btn btn-secondary btn-sm" :disabled="!drafts[CLIP].loaded" @click="copyDraft(CLIP)">
                 <Copy :size="14" />
                 复制
               </button>
               <button
                 class="btn btn-primary btn-sm"
-                :disabled="lost || !drafts[CLIP].loaded || drafts[CLIP].saving || !isDirty(drafts[CLIP])"
+                :disabled="lost || !drafts[CLIP].loaded || drafts[CLIP].saving || !dirty"
                 @click="save(CLIP)"
               >
                 <LoaderCircle v-if="drafts[CLIP].saving" class="spin" />
@@ -229,14 +229,14 @@ const handleDownload = async (file) => {
                 @save="save(text.id)"
                 @load-full="loadFull(text.id)"
               >
-                <template #actions>
+                <template #actions="{ dirty }">
                   <button class="btn btn-secondary btn-sm" :disabled="!drafts[text.id].loaded" @click="copyDraft(text.id)">
                     <Copy :size="14" />
                     复制
                   </button>
                   <button
                     class="btn btn-primary btn-sm"
-                    :disabled="lost || !drafts[text.id].loaded || drafts[text.id].saving || !isDirty(drafts[text.id])"
+                    :disabled="lost || !drafts[text.id].loaded || drafts[text.id].saving || !dirty"
                     @click="save(text.id)"
                   >
                     <LoaderCircle v-if="drafts[text.id].saving" class="spin" />
