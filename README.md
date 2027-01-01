@@ -622,7 +622,7 @@ CodeProject/
     ├── LICENSE                   # GNU AGPL-3.0 许可证全文
     ├── TODO.md                   # 尚未完成的事项
     ├── CONTRIBUTING.md           # 开发规范（编码硬约束、Git 工作流程、打包发布）
-    ├── CLAUDE.md                 # Claude 协作规则（补充 CONTRIBUTING.md）
+    ├── AGENTS.md                 # AI 协作规则（补充 CONTRIBUTING.md）
     ├── .gitignore
     ├── .gitattributes            # 换行符规则：sh / cron / logrotate / conf / yml / Dockerfile / .env.example 固定 LF，bat 固定 CRLF
     ├── dev-start.bat             # 双击启动开发环境（调用 dev-start.ps1）
