@@ -784,10 +784,10 @@ CodeProject/
 
 ### 1. 创建数据库
 
-开发库是名为 `clipsync-dev-mysql` 的容器，下文的一键启动 `dev-start` 按这个名字启动它，找不到就退出。创建容器并建库，然后在 `backend/.env` 里设 `DB_HOST=127.0.0.1`、`DB_PORT=3307`、`DB_USER=root`、`DB_PASSWORD=<开发库密码>`：
+开发库是名为 `clipsync-dev-mysql` 的容器，下文的一键启动 `dev-start` 按这个名字启动它，找不到就退出。创建容器并建库，然后在 `backend/.env` 里设 `DB_HOST=127.0.0.1`、`DB_PORT=3306`、`DB_USER=root`、`DB_PASSWORD=<开发库密码>`（本机 3306 已被占用时可改用其他端口，容器端口映射与 `.env` 的 `DB_PORT` 保持一致即可）：
 
 ```bash
-docker run -d --name clipsync-dev-mysql -p 127.0.0.1:3307:3306 \
+docker run -d --name clipsync-dev-mysql -p 127.0.0.1:3306:3306 \
     -v clipsync_dev_mysql:/var/lib/mysql -e MYSQL_ROOT_PASSWORD=<开发库密码> mysql:8.4.11
 # 等容器初始化完成（约半分钟），在容器里建库，按提示输入开发库密码
 docker exec -it clipsync-dev-mysql mysql -uroot -p \
