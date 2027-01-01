@@ -1,7 +1,7 @@
 """管理后台相关 Pydantic 模型"""
 from datetime import datetime
-from typing import Literal, Optional
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from typing import Annotated, Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints
 
 from ..models import UserRole
 
@@ -27,8 +27,6 @@ class AdminUserListItem(BaseModel):
     file_count: int
     created_at: datetime
 
-    model_config = ConfigDict(from_attributes=True)
-
 
 class AdminUserListResponse(BaseModel):
     """用户列表响应"""
@@ -47,8 +45,6 @@ class AdminUserDetail(BaseModel):
     file_count: int
     clipboard_updated_at: Optional[datetime]
     created_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 # 配额上限 1TB：远小于 BIGINT 上限，避免超大值写库越界导致 500
@@ -80,29 +76,20 @@ MAX_INVITE_BATCH = 20
 MAX_INVITE_EXPIRY_IDS = 500
 MAX_INVITE_NOTE_CHARS = 100
 
+# 先去首尾空格再校验长度，正文正好上限、前后带空格的备注不会被误拒
+_InviteNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_INVITE_NOTE_CHARS)]
+
 
 class InviteBatchCreate(BaseModel):
     """生成一批邀请码：一次生成 count 个，同一批共用一个过期时间和备注"""
     count: StrictInt = Field(1, ge=1, le=MAX_INVITE_BATCH, description="生成数量（1–20）")
     expires_at: Optional[datetime] = Field(None, description="过期时间（可选，空为永久有效）")
-    note: str = Field("", max_length=MAX_INVITE_NOTE_CHARS, description="备注（可选，最多 100 字）")
-
-    @field_validator("note", mode="before")
-    @classmethod
-    def _strip_note(cls, value):
-        # before：先去首尾空格再校验长度，正文正好上限、前后带空格的备注不会被误拒
-        return value.strip() if isinstance(value, str) else value
+    note: _InviteNote = Field("", description="备注（可选，最多 100 字）")
 
 
 class InviteBatchNoteUpdate(BaseModel):
     """修改批次备注（空字符串表示清空）"""
-    note: str = Field(..., max_length=MAX_INVITE_NOTE_CHARS, description="备注（最多 100 字）")
-
-    @field_validator("note", mode="before")
-    @classmethod
-    def _strip_note(cls, value):
-        # before：先去首尾空格再校验长度，正文正好上限、前后带空格的备注不会被误拒
-        return value.strip() if isinstance(value, str) else value
+    note: _InviteNote = Field(..., description="备注（最多 100 字）")
 
 
 class InviteCodeExpiryUpdate(BaseModel):
@@ -157,8 +144,6 @@ class SystemSettingsResponse(BaseModel):
     session_timeout_enabled: bool
     session_timeout_minutes: int
 
-    model_config = ConfigDict(from_attributes=True)
-
 
 class UpdateSystemSettings(BaseModel):
     """更新系统设置"""
@@ -173,6 +158,7 @@ class UpdateSystemSettings(BaseModel):
 
 
 MAX_DEPLOYMENT_NOTE_CHARS = 200
+_DeploymentNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_DEPLOYMENT_NOTE_CHARS)]
 
 
 class DeploymentResponse(BaseModel):
@@ -207,13 +193,7 @@ class DeployInfoResponse(BaseModel):
 
 class DeploymentNoteUpdate(BaseModel):
     """修改部署备注（仅超管）；空字符串表示清除"""
-    note: str = Field(..., max_length=MAX_DEPLOYMENT_NOTE_CHARS, description="备注（最多 200 字）")
-
-    @field_validator("note", mode="before")
-    @classmethod
-    def _strip_note(cls, value):
-        # before：先去首尾空格再校验长度，正文正好上限、前后带空格的备注不会被误拒
-        return value.strip() if isinstance(value, str) else value
+    note: _DeploymentNote = Field(..., description="备注（最多 200 字）")
 
 
 class AdminFileListItem(BaseModel):
@@ -225,8 +205,6 @@ class AdminFileListItem(BaseModel):
     size: int
     mime_type: str
     created_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
 
 
 class AdminFileListResponse(BaseModel):

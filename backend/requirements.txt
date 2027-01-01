@@ -20,5 +20,4 @@ python-multipart==0.0.32
 slowapi==0.1.9
 
 # 配置管理
-python-dotenv==1.2.4
 pydantic-settings==2.15.0

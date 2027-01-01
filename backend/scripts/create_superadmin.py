@@ -13,15 +13,20 @@ import re
 from sqlalchemy import select
 from app.database import AsyncSessionLocal, engine
 from app.models import User, UserRole
-from app.core.security import hash_password
+from app.core.security import BCRYPT_MAX_BYTES, hash_password
 from app.core.app_settings import get_default_quota_bytes
-from app.schemas.user import USERNAME_PATTERN
+from app.schemas.user import (
+    PASSWORD_MIN_LENGTH,
+    USERNAME_MAX_LENGTH,
+    USERNAME_MIN_LENGTH,
+    USERNAME_PATTERN,
+)
 
 
 def username_error(username: str) -> str | None:
     """用户名不合规返回原因，合规返回 None；规则与注册接口一致（长度 3–64，只含字母、数字与 _ . -）"""
-    if len(username) < 3 or len(username) > 64:
-        return "Username must be 3-64 characters."
+    if len(username) < USERNAME_MIN_LENGTH or len(username) > USERNAME_MAX_LENGTH:
+        return f"Username must be {USERNAME_MIN_LENGTH}-{USERNAME_MAX_LENGTH} characters."
     if not re.fullmatch(USERNAME_PATTERN, username):
         return "Username may only contain letters, digits, and _ . - (no '@' or spaces)."
     return None
@@ -65,12 +70,12 @@ async def create_superadmin():
             return
 
         # getpass：密码不回显到终端
-        password = getpass.getpass("Password (8+ chars, max 72 bytes): ")
-        if len(password) < 8:
-            print("[X] Password must be at least 8 characters.")
+        password = getpass.getpass(f"Password ({PASSWORD_MIN_LENGTH}+ chars, max {BCRYPT_MAX_BYTES} bytes): ")
+        if len(password) < PASSWORD_MIN_LENGTH:
+            print(f"[X] Password must be at least {PASSWORD_MIN_LENGTH} characters.")
             return
-        if len(password.encode("utf-8")) > 72:
-            print("[X] Password must not exceed 72 bytes.")
+        if len(password.encode("utf-8")) > BCRYPT_MAX_BYTES:
+            print(f"[X] Password must not exceed {BCRYPT_MAX_BYTES} bytes.")
             return
 
         password_confirm = getpass.getpass("Confirm password: ")

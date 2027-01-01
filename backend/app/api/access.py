@@ -5,12 +5,11 @@
 进入后能看到该码下的全部内容：文本可查看与修改，文件可下载；不能新建、删除、上传，也不能改访问码。
 """
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import select, update, func, case, literal_column
+from sqlalchemy import select, update, func, literal_column
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,7 +51,7 @@ from ..core.timeutil import utcnow, parse_future_expiry
 from ..core.ws_manager import manager
 from ..rate_limit import limiter
 from .clipboard import write_clipboard, to_clipboard_response
-from .texts import write_text, summary_query, rows_to_summaries, to_text_response, INLINE_CONTENT_BYTES, PREVIEW_CHARS
+from .texts import write_text, summary_query, rows_to_summaries, to_text_response, content_preview_columns
 from .files import stream_file_response
 
 # 需登录的管理接口，挂载在 /api/access-codes
@@ -67,14 +66,6 @@ QUICK_RATE = "120/minute"
 LABEL_CHARS = 30  # 总览里没有标题的文本取内容开头作为名称
 
 INVALID_DETAIL = "访问码无效或已失效"
-
-
-def _check_expires(value: Optional[datetime]) -> Optional[datetime]:
-    """过期时间转为 naive UTC，并校验晚于当前时间、最长 1 年（前端同样校验）"""
-    try:
-        return parse_future_expiry(value, max_hours=MAX_EXPIRES_HOURS)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
 def _text_label(title: str, head: str) -> str:
@@ -98,7 +89,13 @@ async def set_access_code(
     """
     owner_id = current_user.id
     code = data.code
-    expires_at = _check_expires(data.expires_at) if code is not None else None
+    if code is not None:
+        try:
+            expires_at = parse_future_expiry(data.expires_at, max_hours=MAX_EXPIRES_HOURS)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    else:
+        expires_at = None
 
     if data.target_type == AccessTargetType.CLIPBOARD:
         result = await db.execute(select(Clipboard.access_code).where(Clipboard.user_id == owner_id))
@@ -299,13 +296,10 @@ async def quick_items(
     db: AsyncSession = Depends(get_db),
 ):
     """列出该访问码下的全部内容（长文本只给开头，打开时再取全文）"""
-    size = func.octet_length(Clipboard.content)
     result = await db.execute(
         select(
             Clipboard.version,
-            case((size <= INLINE_CONTENT_BYTES, Clipboard.content), else_=literal_column("NULL")).label("content"),
-            func.left(Clipboard.content, PREVIEW_CHARS).label("preview"),
-            size.label("size"),
+            *content_preview_columns(Clipboard.content),
             Clipboard.updated_at,
             Clipboard.access_expires_at,
         ).where(*valid_code_filter(Clipboard, viewer.owner_id, viewer.code))

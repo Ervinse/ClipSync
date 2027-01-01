@@ -23,18 +23,26 @@ NOT_FOUND_DETAIL = "文本不存在或无权访问"
 CONFLICT_DETAIL = "内容已在别处更新，请先载入最新内容"
 
 
-def summary_query(*conditions):
+def content_preview_columns(content_col):
     """
-    列表查询：在数据库里算字节数与开头，长文本不把全文读进内存。
+    长文本截断投影（文本栏目、剪切板历史、快速访问共用）：
+    在数据库里算字节数与开头，超过 INLINE_CONTENT_BYTES 的只返回 preview，不把全文读进内存。
     OCTET_LENGTH 按字节计（与 4MB 上限的口径一致），LEFT 按字符截取。
     """
-    size = func.octet_length(Text.content)
+    size = func.octet_length(content_col)
+    return (
+        case((size <= INLINE_CONTENT_BYTES, content_col), else_=literal_column("NULL")).label("content"),
+        func.left(content_col, PREVIEW_CHARS).label("preview"),
+        size.label("size"),
+    )
+
+
+def summary_query(*conditions):
+    """列表查询：在数据库里算字节数与开头，长文本不把全文读进内存"""
     return (
         select(
             Text.id, Text.title, Text.version,
-            case((size <= INLINE_CONTENT_BYTES, Text.content), else_=literal_column("NULL")).label("content"),
-            func.left(Text.content, PREVIEW_CHARS).label("preview"),
-            size.label("size"),
+            *content_preview_columns(Text.content),
             Text.access_code, Text.access_expires_at, Text.created_at, Text.updated_at,
         )
         .where(*conditions)

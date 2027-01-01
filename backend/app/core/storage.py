@@ -22,20 +22,16 @@ def _base_dir() -> Path:
     return Path(settings.STORAGE_DIR).resolve()
 
 
-def _is_uuid(value: str) -> bool:
+def is_valid_uuid(value: str) -> bool:
+    """
+    校验是否为标准小写 UUID 字符串。
+    数据库是大小写不敏感的排序规则，大写写法能查到上传会话行却过不了磁盘路径校验，
+    因此路径层与上传入口统一用本函数校验。
+    """
     try:
         return str(uuid.UUID(value)) == value
     except (ValueError, TypeError, AttributeError):
         return False
-
-
-def is_valid_upload_id(upload_id: str) -> bool:
-    """
-    upload_id 必须是服务端生成的标准小写 UUID。
-    数据库是大小写不敏感的排序规则，大写写法能查到会话行，却过不了磁盘路径校验：
-    接口入口先用本函数拦下，统一按「会话不存在」处理。
-    """
-    return _is_uuid(upload_id)
 
 
 def _ensure_inside_base(path: Path) -> Path:
@@ -53,7 +49,7 @@ def get_user_storage_dir(user_id: int) -> Path:
 
 def get_upload_temp_dir(upload_id: str) -> Path:
     """获取上传临时目录路径（upload_id 必须是服务端生成的 UUID）"""
-    if not _is_uuid(upload_id):
+    if not is_valid_uuid(upload_id):
         raise ValueError("非法 upload_id")
     return _ensure_inside_base(_base_dir() / "tmp" / upload_id)
 
@@ -78,14 +74,9 @@ def get_file_path(user_id: int, stored_name: str) -> Path:
 
     安全红线：stored_name 必须是 UUID，禁止用户传入名拼接路径。
     """
-    if not _is_uuid(stored_name):
+    if not is_valid_uuid(stored_name):
         raise ValueError("非法 stored_name")
     return _ensure_inside_base(get_user_storage_dir(user_id) / stored_name)
-
-
-def generate_stored_name() -> str:
-    """生成存储文件名（UUID）"""
-    return str(uuid.uuid4())
 
 
 def cleanup_upload_temp(upload_id: str):
