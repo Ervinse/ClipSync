@@ -198,27 +198,7 @@ public/
 
 ### 开发环境
 
-Vite 开发服务器会将 `/api` 和 `/ws` 请求代理到后端（`http://127.0.0.1:8000`）。
-
-配置位于 `vite.config.js`：
-
-```js
-server: {
-  port: 3000,
-  proxy: {
-    '/api': {
-      // 用 127.0.0.1：后端只监听 IPv4，localhost 可能先解析成 ::1 导致代理失败
-      target: 'http://127.0.0.1:8000',
-      // 保留浏览器的 Host（localhost:3000），与经 Nginx 部署时后端看到的 Host 一致
-      changeOrigin: false,
-    },
-    '/ws': {
-      target: 'ws://127.0.0.1:8000',
-      ws: true,
-    },
-  },
-}
-```
+Vite 开发服务器监听 3000 端口，在 [vite.config.js](vite.config.js) 中将 `/api` 与 `/ws` 代理到后端 `127.0.0.1:8000`（显式使用 IPv4 避免 `localhost` 解析到 `::1`，关闭 `changeOrigin` 保留原始 `Host`，`/ws` 开启 WebSocket 代理）。
 
 ### 生产环境
 
@@ -315,10 +295,10 @@ server: {
   - 背景光斑：同色系（靛蓝及相邻的蓝、紫蓝）的光斑铺在 `body::before`（变量 `--page-glow`），尺寸随窗口缩放，缓慢漂移（一圈 40 秒，只动 `transform`）。浅色登录 / 注册页由 `style.css` 的 `:root:not([data-theme='dark']):has(.auth)` 换上光斑（`.auth` 是 `AuthLayout.vue` 的外层），不支持 `:has()` 的浏览器在登录页也是纯白底；`Home.vue` 与 `AuthLayout.vue` 的外层不设底色，让光斑透出来
   - 玻璃面：卡片、表格、侧栏、空状态、登录页左侧、快速访问页用半透明底色（`--color-glass` / `--color-glass-subtle`，与原底色同色、只降不透明度）；卡片、表格、侧栏、弹窗、次要按钮、当前菜单项、主题开关当前档表面有斜向光泽（`--glass-sheen`），边缘有上沿亮边、下沿暗边、内圈亮边（`--glass-shadow`），显出玻璃厚度。主按钮底色不变，表面一层淡光泽（`--btn-primary-sheen`）加上下两道边
   - 模糊：卡片、表格、侧栏读 `--surface-filter`（浅色模糊 24px，深色不模糊）；叠在内容上的元素用 `backdrop-filter` 模糊背后的页面：弹窗遮罩与窄屏抽屉遮罩（`--overlay-blur`）、提示条、窄屏顶栏、快速访问页顶栏（`--glass-blur`）；弹窗本身与窄屏抽屉侧栏叠在压暗的页面上，用接近不透明的底色，文字才清楚。提示条只在浏览器支持模糊时才变半透明，否则保持不透明
-  - 液态折射：在 Chromium 内核浏览器（Chrome、Edge）上 `utils/glass.js` 给 `<html>` 加 `liquid-glass`，背后的内容经 `App.vue` 里的 SVG 滤镜按起伏纹理位移，像隔着有厚度的玻璃；浅色用 `#cs-liquid-light`（幅度 50），深色用 `#cs-liquid-dark`（幅度 16）。提示条、窄屏顶栏、快速访问页顶栏带 `.liquid`，改用 `--liquid-filter`（先轻度模糊再折射）；卡片、表格、侧栏的 `--surface-filter` 也加上折射。Safari、Firefox 只有普通毛玻璃
+  - 液态折射：在 Chromium 内核浏览器（Chrome、Edge）上 `utils/glass.js` 给 `<html>` 加 `liquid-glass`，通过 `App.vue` 里的 SVG 滤镜实现浅/深两套差异化折射（参数见 `App.vue` 与 `style.css`）；提示条、窄屏顶栏、快速访问页顶栏带 `.liquid` 先轻度模糊再折射；Safari、Firefox 只有普通毛玻璃
   - 悬停高光：有鼠标的设备上，主按钮、次要按钮、次要危险按钮、`.card-hover` 卡片悬停时表面有一团跟着鼠标走的柔光（`utils/glass.js` 写 `--mx` / `--my`，每帧最多更新一次）
   - 系统开启「降低透明度」时，玻璃一律换成不透明底色，不模糊、不折射，光斑去掉
-  - 对比度按光斑最浓处核算：直接显示在背景上的弱提示文字（浅色 `#6b6b74`、深色 `#93939d`）、强调色与状态色都满足 4.5:1；调高光斑前要重新核算
+  - 对比度按光斑最浓处核算：弱提示文字、强调色与状态色在各自主题底色上均满足 4.5:1（具体色值见 `style.css`）；调高光斑前要重新核算
 - **加载中**：文本、文件、访问码、快速访问页的列表加载时显示骨架屏（`LoadingSkeleton.vue`，`variant="rows"` 是一张卡片里的多行，`variant="cards"` 是多张卡片），灰色占位块上有一道光扫过；屏幕阅读器读到「加载中…」
 - **图标**：`@lucide/vue` 细线图标，`App.vue` 统一设默认 16px、线宽 1.75；不用 emoji
 - **提示与确认**：不用浏览器原生 `alert` / `confirm` / `prompt`；操作结果用 `toast`（`utils/toast.js`），确认与输入用 `confirmDialog` / `promptDialog`，多选一（如保存冲突）用 `choiceDialog`（`utils/dialog.js`）；复制统一用 `copyText`（`utils/clipboard.js`）：成功弹提示，失败时用 `copyDialog` 显示内容让用户手动复制。危险操作的确认框默认聚焦「取消」
