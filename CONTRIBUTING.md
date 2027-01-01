@@ -29,7 +29,7 @@
 - 安全行为读 `.env` 开关：`HSTS_ENABLED`（后端下发 HSTS 头）、`CORS_ORIGINS`（CORS 白名单）。Token 走 `Authorization` header + localStorage，不依赖 cookie。
 
 ## 目录结构（细节见 README.md 第 13 节）
-- 项目根为 `clipsync/`，**所有文件都在此之下**，不得在根目录之外创建文件。
+- 项目根为 `ClipSync/`，**所有文件都在此之下**，不得在根目录之外创建文件。
 - 新增文件前先对照 README.md 第 13 节的落位；**确需新目录，先说明理由再建**。
 
 ## 数据模型（字段以 README.md 第 5 节为准）

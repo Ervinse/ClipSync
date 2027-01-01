@@ -10,7 +10,7 @@ import BrandMark from '../components/BrandMark.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 
 // 项目主页：侧栏底部一行小字，是否显示由后台系统设置的 show_github_link 控制
-const REPO_URL = 'https://github.com/Ervinse/clipsync'
+const REPO_URL = 'https://github.com/Ervinse/ClipSync'
 
 const router = useRouter()
 const route = useRoute()

@@ -617,7 +617,7 @@ const ws = new WebSocket(`${proto}//${location.host}/ws`, ['clipsync.v1', `beare
 
 ```
 CodeProject/
-└── clipsync/                     # ← 本项目根目录
+└── ClipSync/                     # ← 本项目根目录
     ├── README.md                 # 本文档（项目说明与设计）
     ├── LICENSE                   # GNU AGPL-3.0 许可证全文
     ├── TODO.md                   # 尚未完成的事项
