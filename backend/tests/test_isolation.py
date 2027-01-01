@@ -75,14 +75,14 @@ def test_admin_user_views_have_no_content_or_password_hash(client, make_user):
     admin = make_user(UserRole.ADMIN)
     set_clipboard(client, victim, "PRIVATE-TEXT")
     new_text(client, victim, "PRIVATE-NOTE")
-    # 用户列表，以及修改配额后返回的用户详情：都只有元数据
+    # 用户列表，以及修改配额后返回的用户信息：都只有元数据
     listing = client.get("/api/admin/users", headers=admin.headers)
     detail = client.patch(f"/api/admin/users/{victim.id}/quota", json={"quota_bytes": 1024}, headers=admin.headers)
     for resp in (listing, detail):
         assert resp.status_code == 200
         assert "PRIVATE" not in resp.text
         assert "password_hash" not in resp.text
-    assert detail.json()["clipboard_updated_at"] is not None
+    assert "clipboard_updated_at" not in detail.json()
 
 
 @pytest.mark.parametrize("method,path,body", [
