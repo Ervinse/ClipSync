@@ -14,7 +14,7 @@
  */
 import { reactive } from 'vue'
 import toast from './toast'
-import { askConflict } from './conflict'
+import { askConflict } from './editor'
 
 /** 草稿是否有未保存的修改（还没载入全文的不算）；TextEditorCard 的状态栏也用它 */
 export function isDraftDirty(d) {

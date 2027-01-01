@@ -7,7 +7,6 @@ import { isExpired, clock } from '../utils/accessCode'
 const props = defineProps({
   code: { type: String, default: null },
   expiresAt: { type: String, default: null },
-  disabled: { type: Boolean, default: false },
 })
 defineEmits(['click'])
 
@@ -23,7 +22,6 @@ const title = computed(() => {
     type="button"
     class="code-btn"
     :class="{ set: !!code, expired }"
-    :disabled="disabled"
     :title="title"
     :aria-label="title"
     @click="$emit('click')"
@@ -53,14 +51,9 @@ const title = computed(() => {
   transition: border-color var(--duration) var(--ease), color var(--duration) var(--ease);
 }
 
-.code-btn:hover:not(:disabled) {
+.code-btn:hover {
   border-color: var(--color-border-hover);
   color: var(--color-text);
-}
-
-.code-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .code-btn.set {

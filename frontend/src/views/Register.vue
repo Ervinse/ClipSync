@@ -2,13 +2,12 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CircleAlert, CircleCheck, LoaderCircle } from '@lucide/vue'
-import { useUserStore } from '../stores'
+import api from '../api'
 import { utf8Bytes } from '../utils/format'
 import AuthLayout from '../components/AuthLayout.vue'
 
 const route = useRoute()
 const router = useRouter()
-const userStore = useUserStore()
 
 // 邀请信息里的注册链接带 ?code=，打开后自动填好邀请码（仍可修改）
 const codeFromLink = typeof route.query.code === 'string' ? route.query.code.trim().slice(0, 32) : ''
@@ -61,7 +60,7 @@ const handleRegister = async () => {
     loading.value = true
     error.value = ''
 
-    await userStore.register({
+    await api.auth.register({
       username: form.value.username,
       password: form.value.password,
       invite_code: form.value.invite_code,

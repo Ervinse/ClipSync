@@ -2,7 +2,8 @@
 // 设置 / 修改 / 清除某样内容的访问码。保存成功后 emit('saved', 后端返回的 { access_code, access_expires_at, ... })
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { X, LoaderCircle, CircleAlert } from '@lucide/vue'
-import { useAccessStore, useUserStore } from '../stores'
+import api from '../api'
+import { useUserStore } from '../stores'
 import { ACCESS_CODE_RE, ACCESS_CODE_RULE, MAX_EXPIRES_HOURS, normalizeCode, isExpired } from '../utils/accessCode'
 import { formatDateTime, parseUtc } from '../utils/format'
 import toast from '../utils/toast'
@@ -14,7 +15,6 @@ const props = defineProps({
 })
 const emit = defineEmits(['close', 'saved'])
 
-const accessStore = useAccessStore()
 const userStore = useUserStore()
 
 const PRESETS = [
@@ -84,11 +84,11 @@ const submit = async ({ clear = false } = {}) => {
 
   try {
     saving.value = true
-    const result = await accessStore.setCode({
-      targetType: props.target.targetType,
-      targetId: props.target.targetId,
+    const result = await api.access.setCode({
+      target_type: props.target.targetType,
+      target_id: props.target.targetId ?? null,
       code: clear ? null : normalized.value,
-      expiresAt,
+      expires_at: expiresAt,
     })
     toast.success(clear ? '访问码已清除' : '访问码已设置')
     emit('saved', result)

@@ -147,13 +147,6 @@ export const useUserStore = defineStore('user', {
     },
 
     /**
-     * 注册（注册成功后由页面跳到登录页，不在这里登录）
-     */
-    register(data) {
-      return api.auth.register(data)
-    },
-
-    /**
      * 获取用户信息：只有凭证失效 / 账号禁用才登出，网络错误或 5xx 保留 token。
      * 超时设置随之更新：管理员改了超时时长，本页下一次取用户信息后按新时长判断空闲
      */

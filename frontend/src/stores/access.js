@@ -39,18 +39,5 @@ export const useAccessStore = defineStore('access', {
         if (seq === this._seq) this.isLoading = false
       }
     },
-
-    /**
-     * 设置 / 修改 / 清除访问码（code 为 null 即清除），返回 { target_type, target_id, access_code, access_expires_at }
-     * 总览页靠 access_codes_changed 推送刷新
-     */
-    async setCode({ targetType, targetId = null, code, expiresAt = null }) {
-      return api.access.setCode({
-        target_type: targetType,
-        target_id: targetId,
-        code,
-        expires_at: expiresAt,
-      })
-    },
   },
 })

@@ -10,7 +10,8 @@ import { downloadWithProgress } from '../utils/download'
 export const useFilesStore = defineStore('files', {
   state: () => ({
     files: [],
-    uploadProgress: {},
+    // 当前进行中的单个上传（同一时间只允许一个上传）：{ id, filename, current, total, percentage, completing } | null
+    activeUpload: null,
     isLoading: false,
     // 放在 store 而不是页面里：上传期间离开文件页再回来，按钮仍是禁用状态，不会并发开第二个上传
     isUploading: false,
@@ -104,11 +105,13 @@ export const useFilesStore = defineStore('files', {
         const CHUNK_SIZE = initData.chunk_size
         const totalChunks = initData.total_chunks
 
-        this.uploadProgress[uploadId] = {
+        this.activeUpload = {
+          id: uploadId,
           filename: file.name,
           current: 0,
           total: totalChunks,
           percentage: 0,
+          completing: false,
         }
 
         // 2. 分片上传
@@ -120,14 +123,14 @@ export const useFilesStore = defineStore('files', {
           await api.files.uploadChunk(uploadId, i, chunk)
           ensureActive()
 
-          this.uploadProgress[uploadId].current = i + 1
-          this.uploadProgress[uploadId].percentage = Math.round(
+          this.activeUpload.current = i + 1
+          this.activeUpload.percentage = Math.round(
             ((i + 1) / totalChunks) * 100
           )
         }
 
         // 3. 完成上传（服务端正在合并：此后页面被关闭也不再发取消，见文件末尾的 pagehide 处理）
-        this.uploadProgress[uploadId].completing = true
+        this.activeUpload.completing = true
         const result = await api.files.completeUpload(uploadId)
         // 合并期间退出了登录：文件已入库，但没有 token 可用，不刷新列表
         if (run.cancelled) return result
@@ -148,10 +151,9 @@ export const useFilesStore = defineStore('files', {
         }
         throw error
       } finally {
-        // 成功或失败都清除进度，避免失败后进度条残留
-        if (uploadId) delete this.uploadProgress[uploadId]
         // 只收尾自己这一次：退出登录后重新登录开始的新上传不能被旧循环的 finally 重置
         if (this._run === run) {
+          this.activeUpload = null
           this._run = null
           this.isUploading = false
         }
@@ -168,11 +170,11 @@ export const useFilesStore = defineStore('files', {
      * 已进入「完成上传」阶段的不取消：服务端可能正在合并，取消会让这个文件丢失
      */
     async cancelActiveUploads() {
-      const ids = Object.entries(this.uploadProgress)
-        .filter(([, progress]) => !progress.completing)
-        .map(([id]) => id)
+      const upload = this.activeUpload
       this.abortUploads()
-      await Promise.all(ids.map((id) => api.files.cancelUpload(id).catch(() => {})))
+      if (upload && !upload.completing) {
+        await api.files.cancelUpload(upload.id).catch(() => {})
+      }
     },
 
     /** 设置访问码后就地更新列表项，不必等推送 */
@@ -250,14 +252,12 @@ if (typeof window !== 'undefined') {
     if (event.persisted) return
     const filesStore = useFilesStore()
     const token = useUserStore().token
-    if (!filesStore.isUploading || !token) return
-    for (const [uploadId, progress] of Object.entries(filesStore.uploadProgress)) {
-      if (progress.completing) continue
-      fetch(`/api/files/upload/${encodeURIComponent(uploadId)}`, {
-        method: 'DELETE',
-        keepalive: true,
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => {})
-    }
+    const upload = filesStore.activeUpload
+    if (!filesStore.isUploading || !token || !upload || upload.completing) return
+    fetch(`/api/files/upload/${encodeURIComponent(upload.id)}`, {
+      method: 'DELETE',
+      keepalive: true,
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => {})
   })
 }

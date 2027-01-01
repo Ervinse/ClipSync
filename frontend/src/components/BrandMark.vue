@@ -1,8 +1,7 @@
 <script setup>
-// 品牌标识：图形（两张错开的卡片，表示两台设备之间同步）+ 可选的文字
+// 品牌标识：图形（两张错开的卡片，表示两台设备之间同步）+ 文字
 defineProps({
   size: { type: Number, default: 24 },
-  withText: { type: Boolean, default: true },
 })
 </script>
 
@@ -20,7 +19,7 @@ defineProps({
       <rect class="brand-card" x="8" y="7" width="12" height="14" rx="2.5" stroke-width="2" />
       <rect class="brand-card" x="12" y="11" width="12" height="14" rx="2.5" fill="currentColor" stroke-width="2" />
     </svg>
-    <span v-if="withText" class="brand-text">ClipSync</span>
+    <span class="brand-text">ClipSync</span>
   </span>
 </template>
 

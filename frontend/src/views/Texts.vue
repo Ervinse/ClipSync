@@ -229,7 +229,7 @@ const onCodeSaved = (result) => {
         @save="save(item.id)"
         @load-full="loadFull(item.id)"
       >
-        <template #actions>
+        <template #actions="{ dirty }">
           <AccessCodeButton
             :code="item.access_code"
             :expires-at="item.access_expires_at"
@@ -237,7 +237,7 @@ const onCodeSaved = (result) => {
           />
           <button
             class="btn btn-secondary btn-sm"
-            :disabled="!drafts[item.id].loaded || drafts[item.id].saving || !isDirty(drafts[item.id])"
+            :disabled="!drafts[item.id].loaded || drafts[item.id].saving || !dirty"
             @click="save(item.id)"
           >
             <LoaderCircle v-if="drafts[item.id].saving" class="spin" />

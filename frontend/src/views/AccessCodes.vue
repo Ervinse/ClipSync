@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { KeyRound, Clipboard, StickyNote, File, TriangleAlert, RotateCw, Copy, X } from '@lucide/vue'
+import api from '../api'
 import { useAccessStore } from '../stores'
 import { formatDateTime } from '../utils/format'
 import { isExpired, clock } from '../utils/accessCode'
@@ -56,7 +57,12 @@ const handleClear = async (item) => {
   })
   if (!ok) return
   try {
-    await accessStore.setCode({ targetType: item.target_type, targetId: item.target_id, code: null })
+    await api.access.setCode({
+      target_type: item.target_type,
+      target_id: item.target_id ?? null,
+      code: null,
+      expires_at: null,
+    })
     toast.success('访问码已清除')
     await accessStore.fetchOverview({ silent: true }).catch(() => {})
   } catch (error) {
