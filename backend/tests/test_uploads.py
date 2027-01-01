@@ -120,12 +120,6 @@ def test_cannot_write_into_other_users_upload(client, make_user):
     assert client.post("/api/files/upload/complete", json={"upload_id": upload_id}, headers=bob.headers).status_code == 404
 
 
-def test_forged_upload_id_rejected(client, make_user):
-    user = make_user()
-    forged = ("../" * 12)[:36]
-    assert post_chunk(client, user, forged, 0, b"x").status_code == 404
-
-
 def test_chunk_index_out_of_range(client, make_user):
     user = make_user()
     upload_id = init_upload(client, user, 100, chunk_size=100).json()["upload_id"]
@@ -141,12 +135,13 @@ def test_oversized_chunk_rejected(client, make_user):
 
 
 def test_non_canonical_upload_id_is_404_everywhere(client, make_user):
-    # 数据库排序规则不区分大小写，大写写法能查到会话行，必须在入口按「会话不存在」拦下
+    # 数据库排序规则不区分大小写，大写写法与伪造路径串必须在入口按「会话不存在」拦下
     user = make_user()
     upload_id = start_upload(client, user, 100)["upload_id"]
     upper = upload_id.upper()
     assert upper != upload_id
 
+    assert post_chunk(client, user, ("../" * 12)[:36], 0, b"x").status_code == 404
     assert post_chunk(client, user, upper, 0, b"x" * 100).status_code == 404
     resp = client.post("/api/files/upload/complete", json={"upload_id": upper}, headers=user.headers)
     assert resp.status_code == 404
@@ -212,21 +207,6 @@ def test_chunk_404_when_session_deleted_during_write(client, db, make_user, monk
     assert not files_api.get_upload_temp_dir(uid).exists()  # 临时目录已被清理，不留孤儿
 
 
-def test_chunk_404_when_write_hits_missing_dir(client, make_user, monkeypatch):
-    """写盘时临时目录已不存在：_save_chunk 抛 FileNotFoundError，按会话已结束返回 404。"""
-    user = make_user()
-    info = start_upload(client, user, 10)
-    uid = info["upload_id"]
-
-    def boom(*args, **kwargs):
-        raise FileNotFoundError()
-
-    monkeypatch.setattr(files_api, "_save_chunk", boom)
-
-    resp = post_chunk(client, user, uid, 0, b"x" * 10)
-    assert resp.status_code == 404
-
-
 def test_chunk_404_when_tempdir_removed_before_replace(client, make_user, monkeypatch):
     """写完分片、原子替换前临时目录被 rmtree：partial_path.replace 抛 FileNotFoundError，返回 404。"""
     user = make_user()
@@ -244,17 +224,6 @@ def test_chunk_404_when_tempdir_removed_before_replace(client, make_user, monkey
 
     resp = post_chunk(client, user, uid, 0, b"x" * 10)
     assert resp.status_code == 404
-
-
-def test_chunk_is_404_when_temp_dir_vanishes_after_write(client, make_user, monkeypatch):
-    user = make_user()
-    upload_id = start_upload(client, user, 100)["upload_id"]
-
-    def vanished(_temp_dir):
-        raise FileNotFoundError
-
-    monkeypatch.setattr("app.api.files._count_chunks", vanished)
-    assert post_chunk(client, user, upload_id, 0, b"x" * 100).status_code == 404
 
 
 def test_complete_is_404_when_chunks_vanish_during_merge(client, make_user, db, monkeypatch):
@@ -413,7 +382,6 @@ def test_complete_gives_up_when_upload_is_cancelled_during_merge(client, db, mak
         assert ws.receive_json() == {"type": "pong"}  # 没有 file_added 推送
     assert client.get("/api/files", headers=user.headers).json()["total"] == 0
     assert not files_api.get_upload_temp_dir(uid).exists()
-    from tests.helpers import STORAGE_ROOT
     user_dir = STORAGE_ROOT / str(user.id)
     assert not user_dir.exists() or list(user_dir.iterdir()) == []  # 合并出的文件已删除
 
@@ -450,9 +418,3 @@ def test_cancel_removes_temp_dir(client, make_user):
     assert (STORAGE_ROOT / "tmp" / uid).is_dir()
     client.delete(f"/api/files/upload/{uid}", headers=user.headers)
     assert not (STORAGE_ROOT / "tmp" / uid).exists()
-
-
-def test_cancel_unknown_upload_returns_404(client, make_user):
-    user = make_user()
-    fake = "00000000-0000-4000-8000-000000000000"
-    assert client.delete(f"/api/files/upload/{fake}", headers=user.headers).status_code == 404

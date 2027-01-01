@@ -107,7 +107,6 @@ def test_owner_download_missing_file_returns_404(client, make_user):
 
 
 def test_quick_download_missing_file_looks_like_deleted(client, make_user):
-    from tests.helpers import set_code, quick_headers
     user = make_user()
     file_id = _upload_and_lose_disk_file(client, user)
     set_code(client, user, "file", file_id)

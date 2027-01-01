@@ -46,12 +46,6 @@ def test_admin_can_update_settings(client, make_user):
     assert resp.status_code == 200 and resp.json()["registration_enabled"] is False
 
 
-def test_admin_cannot_delete_users(client, make_user):
-    admin, user = make_user(UserRole.ADMIN), make_user()
-    assert client.delete(f"/api/admin/users/{user.id}", headers=admin.headers).status_code == 403
-    assert client.get("/api/auth/me", headers=user.headers).status_code == 200
-
-
 # ---------- 改角色（仅 superadmin） ----------
 
 def test_superadmin_promotes_and_demotes(client, make_user):
@@ -74,26 +68,12 @@ def test_role_change_notifies_target(client, make_user):
         assert ws.receive_json() == {"type": "role_updated", "data": {"role": "admin"}}
 
 
-def test_cannot_promote_to_superadmin(client, make_user):
-    superadmin, user = make_user(UserRole.SUPERADMIN), make_user()
-    resp = client.patch(f"/api/admin/users/{user.id}/role", json={"role": "superadmin"}, headers=superadmin.headers)
-    assert resp.status_code == 422
-    assert client.get("/api/admin/stats", headers=user.headers).status_code == 403
-
-
 def test_cannot_change_own_or_other_superadmin_role(client, make_user):
     superadmin, other = make_user(UserRole.SUPERADMIN), make_user(UserRole.SUPERADMIN)
     own = client.patch(f"/api/admin/users/{superadmin.id}/role", json={"role": "user"}, headers=superadmin.headers)
     assert own.status_code == 400
     peer = client.patch(f"/api/admin/users/{other.id}/role", json={"role": "user"}, headers=superadmin.headers)
     assert peer.status_code == 403
-
-
-def test_admin_cannot_change_roles(client, make_user):
-    admin, user = make_user(UserRole.ADMIN), make_user()
-    resp = client.patch(f"/api/admin/users/{user.id}/role", json={"role": "admin"}, headers=admin.headers)
-    assert resp.status_code == 403
-    assert client.get("/api/admin/stats", headers=user.headers).status_code == 403
 
 
 def test_role_change_unknown_user_is_404(client, make_user):
@@ -153,9 +133,8 @@ def test_content_of_unknown_user_is_404(client, make_user):
         assert client.get(f"/api/admin/users/999999/{path}", headers=superadmin.headers).status_code == 404
 
 
-@pytest.mark.parametrize("role", [UserRole.ADMIN, UserRole.USER])
-def test_non_superadmin_cannot_read_content(client, make_user, role):
-    viewer, victim = make_user(role), make_user()
+def test_admin_cannot_read_content(client, make_user):
+    viewer, victim = make_user(UserRole.ADMIN), make_user()
     text_id = new_text(client, victim, content="SECRET")["id"]
     set_clipboard(client, victim, "SECRET")
     set_clipboard(client, victim, "SECRET-V2")

@@ -70,16 +70,17 @@ def test_admin_file_listing_is_metadata_only(client, make_user):
     assert "download_url" not in item
 
 
-def test_admin_user_views_have_no_clipboard_content(client, make_user):
+def test_admin_user_views_have_no_content_or_password_hash(client, make_user):
     victim = make_user()
     admin = make_user(UserRole.ADMIN)
     set_clipboard(client, victim, "PRIVATE-TEXT")
+    new_text(client, victim, "PRIVATE-NOTE")
     # 用户列表，以及修改配额后返回的用户详情：都只有元数据
     listing = client.get("/api/admin/users", headers=admin.headers)
     detail = client.patch(f"/api/admin/users/{victim.id}/quota", json={"quota_bytes": 1024}, headers=admin.headers)
     for resp in (listing, detail):
         assert resp.status_code == 200
-        assert "PRIVATE-TEXT" not in resp.text
+        assert "PRIVATE" not in resp.text
         assert "password_hash" not in resp.text
     assert detail.json()["clipboard_updated_at"] is not None
 
@@ -102,15 +103,6 @@ def test_admin_cannot_call_superadmin_endpoints(client, make_user, method, path,
         kwargs["json"] = body
     resp = getattr(client, method)(path.format(id=target.id), **kwargs)
     assert resp.status_code == 403
-
-
-def test_admin_user_list_has_no_content_or_password_hash(client, make_user):
-    admin, victim = make_user(UserRole.ADMIN), make_user()
-    set_clipboard(client, victim, "PRIVATE-TEXT")
-    new_text(client, victim, "PRIVATE-NOTE")
-    resp = client.get("/api/admin/users", headers=admin.headers)
-    assert resp.status_code == 200
-    assert "PRIVATE" not in resp.text and "password_hash" not in resp.text
 
 
 def test_file_list_is_empty_for_other_users(client, make_user):

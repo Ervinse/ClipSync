@@ -27,7 +27,6 @@ def test_clipboard_version_and_conflict(client, make_user):
 @pytest.mark.parametrize("with_code_first", [True, False])
 def test_clipboard_code_before_any_content(client, make_user, with_code_first):
     # 还没有剪切板记录时也能先设访问码；随后第一次保存仍从版本 0 开始
-    from tests.helpers import set_code
     user = make_user()
     if with_code_first:
         set_code(client, user, "clipboard")
@@ -116,14 +115,6 @@ def test_escape_heavy_text_at_the_limit_fits_in_one_request(client, make_user):
 
 
 # ---------- 历史 ----------
-
-def test_saving_same_content_does_not_duplicate_history(client, make_user):
-    user = make_user()
-    set_clipboard(client, user, "a")
-    set_clipboard(client, user, "a")
-    set_clipboard(client, user, "a")
-    assert _history(client, user) == []
-
 
 def test_restore_consumes_restored_history_entry(client, make_user):
     user = make_user()

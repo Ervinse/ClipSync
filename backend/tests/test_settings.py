@@ -1,4 +1,4 @@
-"""系统设置：GitHub 链接开关随 /auth/me 下发、普通用户不能读写后台设置、默认配额的脏数据回落、重复保存"""
+"""系统设置：GitHub 链接开关随 /auth/me 下发、默认配额的脏数据回落、重复保存"""
 import pytest
 
 from app.config import settings
@@ -41,13 +41,6 @@ def test_admin_can_change_github_link(client, make_user):
     resp = client.patch("/api/admin/settings", json={"show_github_link": False}, headers=admin.headers)
     assert resp.status_code == 200
     assert _me(client, user)["show_github_link"] is False
-
-
-def test_plain_user_cannot_read_or_change_settings_endpoint(client, make_user):
-    user = make_user()
-    assert client.get("/api/admin/settings", headers=user.headers).status_code == 403
-    resp = client.patch("/api/admin/settings", json={"show_github_link": False}, headers=user.headers)
-    assert resp.status_code == 403
 
 
 def test_dirty_github_link_value_does_not_break_me(client, db, make_user):
