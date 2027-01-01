@@ -1,8 +1,8 @@
 # ClipSync 开发规范
 
-> 本文件是参与 ClipSync 开发时必须遵守的规范，适用于所有开发者，也适用于开发中使用的 AI 工具。Claude 与维护者协作时的补充规则见 CLAUDE.md。
-> 文档分工：**规格权威** → README.md（项目说明、技术栈全表、数据模型字段、API 清单、机制、目录树、功能模块与实现范围、开发环境、配置项）；**待办** → TODO.md；**部署** → deployment/DEPLOYMENT.md（只支持 Docker Compose）；**AI 协作补充规则** → CLAUDE.md；**本文件** → 开发规范（编码硬约束 + 指针）。
-> 与 CLAUDE.md 冲突时以 CLAUDE.md 为准；本文件未覆盖的细节以 README.md 为准。引用其他文档的章节一律写出文件名，如「README.md 第 5 节」。
+> 本文件是参与 ClipSync 开发时必须遵守的规范，适用于所有开发者，也适用于开发中使用的 AI 工具。AI 助手与维护者协作时的补充规则见 AGENTS.md。
+> 文档分工：**规格权威** → README.md（项目说明、技术栈全表、数据模型字段、API 清单、机制、目录树、功能模块与实现范围、开发环境、配置项）；**待办** → TODO.md；**部署** → deployment/DEPLOYMENT.md（只支持 Docker Compose）；**AI 协作补充规则** → AGENTS.md；**本文件** → 开发规范（编码硬约束 + 指针）。
+> 与 AGENTS.md 冲突时以 AGENTS.md 为准；本文件未覆盖的细节以 README.md 为准。引用其他文档的章节一律写出文件名，如「README.md 第 5 节」。
 
 ## 语言
 - 文档、代码注释与提交信息用简体中文；代码里的标识符、库名、API 路径、变量名保持英文原样，**不要翻译**。
@@ -46,7 +46,7 @@
 ## Git 工作流程
 - 主线分支是 **`master`**，始终代表项目最新的正式状态；所有功能开发在独立分支完成，**禁止直接提交到 master**。
 - 分支命名规范：`feature/功能名`、`fix/问题描述`、`refactor/重构内容`、`docs/文档改动`（仅改文档 `*.md` 或纯注释时用）。
-- 提交信息用中文，简明扼要说明改动内容；多文件改动按模块分组描述。
+- 提交信息用中文，简明扼要说明改动内容；多文件改动按模块分组描述。`git commit` 与 `git merge` 的提交信息中**不得**添加 `Co-Authored-By:`、`Signed-off-by:`、工具落款或「Generated with …」等任何 AI 署名与脚注。
 - 提交前按改动范围验证（见下方「按改动范围验证」），不要对无关改动跑全套验证。
 - `.gitignore` 已配置排除：虚拟环境、`node_modules/`、`.env`、`backend/storage/`（上传文件）、编译产物、`release/`（镜像包与部署包，见「发布与发布说明」）、`deployment/docker/acme/` 与 `deployment/docker/letsencrypt/`（在该目录直接运行 compose 时生成）。
 
@@ -137,7 +137,7 @@
 
     两个包来自提交 `<提交号>`，镜像标签为 `<版本号>`（不带 `latest`）。
     ```
-  - 打包脚本、CONTRIBUTING.md、CLAUDE.md、测试等开发流程上的改动不进发布页；这类改动看 git 提交信息。
+  - 打包脚本、CONTRIBUTING.md、AGENTS.md、测试等开发流程上的改动不进发布页；这类改动看 git 提交信息。
   - 文件名、标签、提交号、校验值必须对照实际产物核对后再写（`sha256sum` 实算、部署包内 `VERSION` 实读），不凭记忆填写。
 - 发布到 GitHub（推送标签、创建 Release、上传文件）由项目维护者执行，见「Git 工作流程」中的远程操作规则。
 
@@ -158,7 +158,7 @@
   - README.md 中受影响的章节：API 表（第 6 节）、数据模型（第 5 节）、WebSocket 事件（第 7 节）、配置项（第 17 节）、目录树（第 13 节）、实现范围（第 15 节）
   - frontend/README.md（前端行为、store、事件处理）；deployment/ 下的文档与 `.env` 模板（部署、脚本、配置变量）
   - 被修改函数 / 模块自身的 docstring 与注释，以及相关测试文件的 docstring
-  - CONTRIBUTING.md 与 CLAUDE.md 的规则：引用章节号、命令、脚本行为、打包与发布流程
+  - CONTRIBUTING.md 与 AGENTS.md 的规则：引用章节号、命令、脚本行为、打包与发布流程
   - TODO.md：完成的事项删掉，新发现的未完成事项补上
 
 ## 文档的读者与写法
