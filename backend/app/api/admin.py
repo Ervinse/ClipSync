@@ -29,7 +29,6 @@ from ..schemas import (
     SystemStats,
     AdminUserListItem,
     AdminUserListResponse,
-    AdminUserDetail,
     UpdateUserQuota,
     UpdateUserStatus,
     UpdateUserRole,
@@ -158,13 +157,10 @@ async def _get_user_or_404(db: AsyncSession, user_id: int) -> User:
     return user
 
 
-async def _build_user_detail(db: AsyncSession, user: User) -> AdminUserDetail:
-    """用户详情（安全红线：只含元数据，云剪切板只给更新时间、不给内容）"""
+async def _build_user_item(db: AsyncSession, user: User) -> AdminUserListItem:
+    """单个用户的管理员视图元数据（安全红线：不含密码哈希与任何正文内容）"""
     used_bytes, file_count = (await _file_stats(db, [user.id])).get(user.id, (0, 0))
-    result = await db.execute(
-        select(Clipboard.updated_at).where(Clipboard.user_id == user.id)
-    )
-    return AdminUserDetail(
+    return AdminUserListItem(
         id=user.id,
         username=user.username,
         role=user.role,
@@ -172,7 +168,6 @@ async def _build_user_detail(db: AsyncSession, user: User) -> AdminUserDetail:
         quota_bytes=user.quota_bytes,
         used_bytes=used_bytes,
         file_count=file_count,
-        clipboard_updated_at=result.scalar_one_or_none(),
         created_at=user.created_at,
     )
 
@@ -229,7 +224,7 @@ def _ensure_admin_targets_plain_user(current_user: User, target: User) -> None:
         )
 
 
-@router.patch("/users/{user_id}/quota", response_model=AdminUserDetail)
+@router.patch("/users/{user_id}/quota", response_model=AdminUserListItem)
 async def update_user_quota(
     user_id: int,
     data: UpdateUserQuota,
@@ -252,10 +247,10 @@ async def update_user_quota(
         message={"type": "quota_updated", "data": {"quota_bytes": data.quota_bytes}},
     )
     # expire_on_commit=False，提交后属性仍可直接读取，无需 refresh
-    return await _build_user_detail(db, user)
+    return await _build_user_item(db, user)
 
 
-@router.patch("/users/{user_id}/status", response_model=AdminUserDetail)
+@router.patch("/users/{user_id}/status", response_model=AdminUserListItem)
 async def update_user_status(
     user_id: int,
     data: UpdateUserStatus,
@@ -296,7 +291,7 @@ async def update_user_status(
         await manager.disconnect_user(user.id)
 
     # expire_on_commit=False，提交后属性仍可直接读取，无需 refresh
-    return await _build_user_detail(db, user)
+    return await _build_user_item(db, user)
 
 
 @router.post("/users/{user_id}/kick", status_code=status.HTTP_204_NO_CONTENT)
@@ -336,7 +331,7 @@ async def kick_user(
     await manager.disconnect_user(user.id)
 
 
-@router.patch("/users/{user_id}/role", response_model=AdminUserDetail)
+@router.patch("/users/{user_id}/role", response_model=AdminUserListItem)
 async def update_user_role(
     user_id: int,
     data: UpdateUserRole,
@@ -364,7 +359,7 @@ async def update_user_role(
         user_id=user_id,
         message={"type": "role_updated", "data": {"role": user.role.value}},
     )
-    return await _build_user_detail(db, user)
+    return await _build_user_item(db, user)
 
 
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

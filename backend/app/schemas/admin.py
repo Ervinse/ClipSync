@@ -34,19 +34,6 @@ class AdminUserListResponse(BaseModel):
     total: int
 
 
-class AdminUserDetail(BaseModel):
-    """用户详情（管理员视图，仅元数据）"""
-    id: int
-    username: str
-    role: UserRole
-    is_active: bool
-    quota_bytes: int
-    used_bytes: int
-    file_count: int
-    clipboard_updated_at: Optional[datetime]
-    created_at: datetime
-
-
 # 配额上限 1TB：远小于 BIGINT 上限，避免超大值写库越界导致 500
 MAX_QUOTA_BYTES = 1024 ** 4
 
