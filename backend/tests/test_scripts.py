@@ -50,7 +50,6 @@ def test_created_superadmin_gets_the_default_quota_setting(client, db, monkeypat
     client.portal.call(script.create_superadmin)
 
     async def _quota(s):
-        from sqlalchemy import select
         return (await s.execute(select(User.quota_bytes).where(User.username == "newroot"))).scalar_one()
     assert db(_quota) == 12345
 
@@ -58,7 +57,6 @@ def test_created_superadmin_gets_the_default_quota_setting(client, db, monkeypat
 # ---------- cleanup_expired ----------
 
 def test_cleanup_clears_expired_codes_but_keeps_content(client, db, make_user):
-    from scripts import cleanup_expired
     user = make_user()
     text_id = new_text(client, user, "keep me")["id"]
     file_id = upload(client, user, b"data").json()["id"]

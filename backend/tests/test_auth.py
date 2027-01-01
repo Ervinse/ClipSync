@@ -150,14 +150,26 @@ def test_generated_jwt_secrets_accepted():
         assert Settings(JWT_SECRET=secrets.token_hex(32)).JWT_SECRET
 
 
+def test_jwt_expire_minutes_bounds():
+    """JWT_EXPIRE_MINUTES 填 0、负数或超过 1 年：启动时就报清楚的错"""
+    from app.config import MAX_JWT_EXPIRE_MINUTES
+
+    assert Settings(JWT_EXPIRE_MINUTES=1).JWT_EXPIRE_MINUTES == 1
+    assert Settings(JWT_EXPIRE_MINUTES=MAX_JWT_EXPIRE_MINUTES).JWT_EXPIRE_MINUTES == MAX_JWT_EXPIRE_MINUTES
+    for bad in (0, -1, MAX_JWT_EXPIRE_MINUTES + 1):
+        with pytest.raises(ValidationError, match="JWT_EXPIRE_MINUTES"):
+            Settings(JWT_EXPIRE_MINUTES=bad)
+
+
 # ---------- 限流：同一 IP 超过上限返回 429 ----------
 
 def test_login_is_rate_limited(client, make_user):
     user = make_user()
     body = {"username": user.username, "password": "wrong-password"}
-    statuses = [client.post("/api/auth/login", json=body).status_code for _ in range(11)]
-    assert statuses[:10] == [401] * 10
-    assert statuses[10] == 429
+    responses = [client.post("/api/auth/login", json=body) for _ in range(11)]
+    assert [r.status_code for r in responses[:10]] == [401] * 10
+    assert responses[10].status_code == 429
+    assert responses[10].json() == {"detail": "操作过于频繁，请稍后再试"}
     # 限流挡的是请求本身：超限后输对密码也进不去
     ok = {"username": user.username, "password": "password123"}
     assert client.post("/api/auth/login", json=ok).status_code == 429
@@ -199,15 +211,3 @@ def test_quick_access_endpoints_are_rate_limited(client, make_user):
     statuses = [client.get("/api/access/items", headers=headers).status_code for _ in range(121)]
     assert statuses[:120] == [200] * 120
     assert statuses[120] == 429
-
-
-# ---------- 限流提示是中文 detail ----------
-
-def test_rate_limit_response_has_chinese_detail(client, make_user):
-    user = make_user()
-    body = {"username": user.username, "password": "wrong-password"}
-    for _ in range(10):
-        client.post("/api/auth/login", json=body)
-    resp = client.post("/api/auth/login", json=body)
-    assert resp.status_code == 429
-    assert resp.json() == {"detail": "操作过于频繁，请稍后再试"}

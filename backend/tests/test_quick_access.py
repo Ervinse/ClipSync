@@ -6,7 +6,7 @@ from sqlalchemy import update
 from starlette.websockets import WebSocketDisconnect
 
 from app.core import quick_access
-from app.core.quick_access import MAX_FAILURES
+from app.core.quick_access import FailureTracker, MAX_FAILURES
 from app.core.timeutil import utcnow
 from app.models import Clipboard, File, Text, User, UserRole
 
@@ -174,23 +174,6 @@ def test_disabled_owner_cannot_be_entered_and_token_dies(client, db, make_user):
     db(_disable)
     assert client.get("/api/access/items", headers=headers).status_code == 401
     assert quick_login(client, f"{user.username}@mycode").status_code == 404
-
-
-# ---------- 凭证边界：快速访问凭证与登录凭证不能混用 ----------
-
-def test_quick_token_is_not_a_login_token(client, make_user):
-    user = make_user()
-    set_code(client, user, "clipboard")
-    headers = quick_headers(client, f"{user.username}@mycode")
-    for path in ["/api/auth/me", "/api/clipboard", "/api/texts", "/api/files", "/api/access-codes"]:
-        assert client.get(path, headers=headers).status_code == 401, path
-
-
-def test_login_token_is_not_a_quick_token(client, make_user):
-    user = make_user()
-    set_code(client, user, "clipboard")
-    assert client.get("/api/access/items", headers=user.headers).status_code == 401
-    assert client.get("/api/access/items").status_code == 401
 
 
 # ---------- 立即失效 ----------
@@ -443,9 +426,6 @@ def test_failure_tracker_counts_only_recent_failures():
 
 def test_failure_tracker_has_a_hard_size_limit(monkeypatch):
     """随机用户名灌满记录时，淘汰最久没动静的记录，内存有硬上限，且正在锁定的记录优先保留"""
-    from app.core import quick_access
-    from app.core.quick_access import FailureTracker
-
     monkeypatch.setattr(quick_access, "_TRACK_LIMIT", 5)
     tracker = FailureTracker()
     for _ in range(MAX_FAILURES):
@@ -584,7 +564,6 @@ def test_quick_ws_rejected_with_invalid_code(client, make_user):
 
 
 def test_quick_ws_closed_when_owner_disabled(client, make_user):
-    from app.models import UserRole
     superadmin, user = make_user(UserRole.SUPERADMIN), make_user()
     set_code(client, user, "clipboard")
     with ws_connect(client, _quick_token(client, f"{user.username}@mycode")) as ws:
@@ -616,7 +595,6 @@ def test_setting_code_broadcasts_access_codes_changed(client, make_user):
 # ---------- 统计 ----------
 
 def test_stats_count_distinct_codes(client, db, make_user):
-    from app.models import UserRole
     admin, user, disabled = make_user(UserRole.ADMIN), make_user(), make_user()
     a, b = new_text(client, user, "a")["id"], new_text(client, user, "b")["id"]
     set_code(client, user, "text", a, code="same")

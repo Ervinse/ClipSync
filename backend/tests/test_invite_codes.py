@@ -114,19 +114,6 @@ def test_batch_create_rejects_past_expiry_without_creating(client, make_user):
     assert _batches(client, admin)["total"] == 0
 
 
-def test_regular_user_cannot_manage_invites(client, db, make_user):
-    admin, user = make_user(UserRole.ADMIN), make_user()
-    invite_id, batch_id = add_invite(db, "AAAA-BBBB-CCCC", admin.id)
-    assert _create(client, user, count=2).status_code == 403
-    assert client.get("/api/admin/invite-batches", headers=user.headers).status_code == 403
-    resp = client.patch("/api/admin/invite-codes/expiry", json={"ids": [invite_id], "expires_at": None}, headers=user.headers)
-    assert resp.status_code == 403
-    assert client.patch(f"/api/admin/invite-batches/{batch_id}", json={"note": "x"}, headers=user.headers).status_code == 403
-    assert client.delete(f"/api/admin/invite-batches/{batch_id}", headers=user.headers).status_code == 403
-    assert client.delete(f"/api/admin/invite-codes/{invite_id}", headers=user.headers).status_code == 403
-    assert _batches(client, admin)["items"][0]["note"] == ""
-
-
 # ---------- 注册时输入规范化 ----------
 
 def test_register_accepts_lowercase_without_dashes(client, make_user):

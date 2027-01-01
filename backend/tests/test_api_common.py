@@ -1,4 +1,4 @@
-"""接口的通用行为：安全响应头与 CSP、CORS 白名单、HSTS 开关、校验错误的响应、报错文案统一、同一条内容被并发删除"""
+"""接口的通用行为：安全响应头与 CSP、CORS 白名单、HSTS 开关、未捕获异常 500、校验错误的响应、报错文案统一、同一条内容被并发删除"""
 import pytest
 
 from app.api import files as files_api
@@ -43,6 +43,25 @@ def test_hsts_follows_setting(client, monkeypatch):
     assert "strict-transport-security" not in client.get("/").headers
     monkeypatch.setattr(settings, "HSTS_ENABLED", True)
     assert client.get("/").headers["strict-transport-security"] == "max-age=31536000; includeSubDomains"
+
+
+def test_unhandled_error_returns_chinese_500_with_security_headers(client, make_user, monkeypatch):
+    """接口里抛出未捕获的异常：返回 500 + 中文 detail，安全头照常带上"""
+    from app.api import auth as auth_api
+
+    user = make_user()
+
+    async def _boom(*args, **kwargs):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(auth_api, "get_session_timeout_minutes", _boom)
+    # 共用的 client 默认把服务端异常抛回测试；这里要看真实返回给浏览器的响应。
+    # 不另开 TestClient：另开的事件循环会拿到属于原循环的数据库连接
+    monkeypatch.setattr(client._transport, "raise_server_exceptions", False)
+    resp = client.get("/api/auth/me", headers=user.headers)
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": "服务器内部错误"}
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert "default-src 'none'" in resp.headers["Content-Security-Policy"]
 
 
 # ---------- 校验错误的响应 ----------

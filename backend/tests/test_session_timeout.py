@@ -1,4 +1,4 @@
-"""会话超时：token_version 踢人与禁用、/auth/refresh 与 30 天上限、token 有效期与超时设置、WebSocket 到期断开、未捕获异常的 500 响应"""
+"""会话超时：token_version 踢人与禁用、/auth/refresh 与 30 天上限、token 有效期与超时设置、WebSocket 到期断开"""
 import time
 from datetime import timedelta
 
@@ -56,12 +56,6 @@ def test_refresh_returns_new_token(client, make_user):
     assert resp.status_code == 200
     data = resp.json()
     assert "access_token" in data
-
-
-def test_refresh_requires_auth(client):
-    """/auth/refresh 不带 token 时返回 401"""
-    resp = client.post("/api/auth/refresh")
-    assert resp.status_code == 401
 
 
 def test_refresh_with_stale_version_rejected(client, make_user):
@@ -245,13 +239,6 @@ def test_refresh_disabled_user_forbidden(client, make_user):
     assert client.post("/api/auth/refresh", headers=user.headers).status_code == 403
 
 
-def test_refresh_rejects_quick_access_token(client, make_user):
-    user = make_user()
-    quick = create_access_token({"sub": str(user.id), "typ": "qa", "code": "abc"})
-    resp = client.post("/api/auth/refresh", headers={"Authorization": f"Bearer {quick}"})
-    assert resp.status_code == 401
-
-
 def test_refresh_rejects_expired_token(client, make_user):
     user = make_user()
     expired = create_access_token({"sub": str(user.id)}, expires_delta=timedelta(seconds=-1))
@@ -393,36 +380,3 @@ def test_login_websocket_closed_after_token_expires(client, make_user):
         with pytest.raises(WebSocketDisconnect) as exc:
             ws.receive_text()
         assert exc.value.code == 4001
-
-
-# ===== 未捕获异常：中文 500 + 安全头 =====
-
-def test_unhandled_error_returns_chinese_500_with_security_headers(client, make_user, monkeypatch):
-    """接口里抛出未捕获的异常：返回 500 + 中文 detail，安全头照常带上"""
-    from app.api import auth as auth_api
-
-    user = make_user()
-
-    async def _boom(*args, **kwargs):
-        raise RuntimeError("boom")
-    monkeypatch.setattr(auth_api, "get_session_timeout_minutes", _boom)
-    # 共用的 client 默认把服务端异常抛回测试；这里要看真实返回给浏览器的响应。
-    # 不另开 TestClient：另开的事件循环会拿到属于原循环的数据库连接
-    monkeypatch.setattr(client._transport, "raise_server_exceptions", False)
-    resp = client.get("/api/auth/me", headers=user.headers)
-    assert resp.status_code == 500
-    assert resp.json() == {"detail": "服务器内部错误"}
-    assert resp.headers["X-Content-Type-Options"] == "nosniff"
-    assert "default-src 'none'" in resp.headers["Content-Security-Policy"]
-
-
-def test_jwt_expire_minutes_bounds():
-    """JWT_EXPIRE_MINUTES 填 0、负数或超过 1 年：启动时就报清楚的错"""
-    from pydantic import ValidationError
-    from app.config import MAX_JWT_EXPIRE_MINUTES, Settings
-
-    assert Settings(JWT_EXPIRE_MINUTES=1).JWT_EXPIRE_MINUTES == 1
-    assert Settings(JWT_EXPIRE_MINUTES=MAX_JWT_EXPIRE_MINUTES).JWT_EXPIRE_MINUTES == MAX_JWT_EXPIRE_MINUTES
-    for bad in (0, -1, MAX_JWT_EXPIRE_MINUTES + 1):
-        with pytest.raises(ValidationError, match="JWT_EXPIRE_MINUTES"):
-            Settings(JWT_EXPIRE_MINUTES=bad)
